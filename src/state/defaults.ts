@@ -4,6 +4,7 @@ import type {
   AudioCueId,
   ContextMode,
   ContextModeId,
+  EventPriority,
   HapticPattern,
   HapticPatternId,
   SimulatedEvent,
@@ -168,12 +169,16 @@ export interface Scenario {
   detectedEvent: string
   /** The outcome kind, which drives what the prototype does. */
   outcome: ScenarioOutcome
-  /** The mode this scenario assumes you start in. */
-  assumedContext: ContextModeId
+  /**
+   * Whether the event is assumed relevant to the user's path. Scenario B is
+   * not relevant, so it never alerts regardless of mode. Relevant events are
+   * then gated by the active mode's notification rules (on/off + priority).
+   */
+  relevant: boolean
+  /** Event priority, compared against the active mode's minimum threshold. */
+  priority: EventPriority
   /** For a context-change scenario, the mode it switches to. */
   switchesTo?: ContextModeId
-  /** Plain-language explanation of the decision shown to the user. */
-  decisionNote: string
 }
 
 export const scenarios: Scenario[] = [
@@ -183,11 +188,10 @@ export const scenarios: Scenario[] = [
     title: 'Approaching cyclist',
     situation:
       'You are walking and listening to music. A cyclist approaches from behind.',
-    detectedEvent: 'Approaching cyclist (relevant to your path)',
+    detectedEvent: 'Approaching cyclist',
     outcome: 'alert',
-    assumedContext: 'walking',
-    decisionNote:
-      'Treated as relevant while walking, so the prototype triggers your selected alert and briefly lowers the music.',
+    relevant: true,
+    priority: 'high',
   },
   {
     id: 'traffic',
@@ -195,11 +199,10 @@ export const scenarios: Scenario[] = [
     title: 'Adjacent road traffic',
     situation:
       'Vehicles pass on a nearby road, but they are not on your walking path.',
-    detectedEvent: 'Passing traffic (assumed not relevant to your path)',
+    detectedEvent: 'Passing traffic',
     outcome: 'ignored',
-    assumedContext: 'walking',
-    decisionNote:
-      'Assumed not relevant to your route, so no routine notification is triggered. Your music continues uninterrupted.',
+    relevant: false,
+    priority: 'medium',
   },
   {
     id: 'transit',
@@ -208,9 +211,8 @@ export const scenarios: Scenario[] = [
     situation: 'You board a bus or train. Your context changes.',
     detectedEvent: 'Context change: Walking → Transit',
     outcome: 'context-change',
-    assumedContext: 'walking',
+    relevant: true,
+    priority: 'low',
     switchesTo: 'transit',
-    decisionNote:
-      'The simulated context switches to Transit, and that mode\u2019s notification preferences take over.',
   },
 ]

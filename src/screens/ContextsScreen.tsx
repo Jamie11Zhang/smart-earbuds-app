@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppContext'
 import { priorityLabel } from '../lib/priority'
@@ -157,22 +157,40 @@ function AutoSwitchDemo({ activeContext }: { activeContext: ContextModeId }) {
   const [step, setStep] = useState(-1)
   const script = autoSwitchScript
   const running = step >= 0 && step < script.length
+  // Remember the mode selected before the demo, so it can be restored when the
+  // demonstration ends — it never silently leaves the active mode changed.
+  const restoreToRef = useRef<ContextModeId | null>(null)
 
-  // The effect reacts to the step changing: it switches mode and schedules the
-  // next step. State is updated from the timer (an external system), not
-  // synchronously in the effect body.
+  // The effect reacts to the current step: switch to that step's mode and
+  // schedule the next step. All state changes originate from the timer (an
+  // external system) or event handlers, not synchronously in the effect body.
   useEffect(() => {
     if (step < 0 || step >= script.length) return
     dispatch({ type: 'SET_ACTIVE_CONTEXT', context: script[step].context })
-    const timer = setTimeout(() => setStep((s) => s + 1), 2200)
+    const isLast = step === script.length - 1
+    const timer = setTimeout(() => {
+      if (isLast) {
+        // Sequence complete: restore the user's original mode and reset.
+        const restore = restoreToRef.current
+        if (restore) dispatch({ type: 'SET_ACTIVE_CONTEXT', context: restore })
+        restoreToRef.current = null
+        setStep(-1)
+      } else {
+        setStep((s) => s + 1)
+      }
+    }, 2200)
     return () => clearTimeout(timer)
   }, [step, dispatch, script])
 
   function start() {
+    restoreToRef.current = activeContext
     setStep(0)
   }
 
   function stop() {
+    const restore = restoreToRef.current
+    if (restore) dispatch({ type: 'SET_ACTIVE_CONTEXT', context: restore })
+    restoreToRef.current = null
     setStep(-1)
   }
 
@@ -186,9 +204,8 @@ function AutoSwitchDemo({ activeContext }: { activeContext: ContextModeId }) {
         action={<SimulatedLabel />}
       />
       <p className="text-sm text-ink-600">
-        This is a scripted walkthrough, not real detection. The concept would
-        change modes on your behalf; here we simply step through the three modes
-        so you can see the idea.
+        A scripted walkthrough, not real detection. It steps through the three
+        modes to show the idea, then restores the mode you had selected.
       </p>
 
       <div className="mt-3 flex items-center gap-2">

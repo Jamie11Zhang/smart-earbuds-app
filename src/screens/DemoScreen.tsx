@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppContext'
 import { scenarios, type Scenario } from '../state/defaults'
 import { intensityProfile } from '../lib/intensity'
+import { meetsThreshold, priorityLabel } from '../lib/priority'
 import { channelLabel, describeChannel, describeContextRule } from '../lib/describe'
 import { useAlertPlayback } from '../lib/useAlertPlayback'
 import { useDemoAudio } from '../lib/useDemoAudio'
@@ -14,6 +15,8 @@ import { ScreenIntro } from './ScreenIntro'
 
 interface RunResult {
   scenario: Scenario
+  /** The context label at the moment the decision was made. */
+  decidedContext: string
   notified: boolean
   headline: string
   detail: string
@@ -31,44 +34,58 @@ export function DemoScreen() {
   const audioEnabled = alerts.channel === 'audio' || alerts.channel === 'combined'
 
   function runScenario(scenario: Scenario) {
-    // Scenario C changes the simulated context; others assume their context.
+    // Scenario C: the context changes, then that mode's rules take over.
     if (scenario.outcome === 'context-change' && scenario.switchesTo) {
       dispatch({ type: 'SET_ACTIVE_CONTEXT', context: scenario.switchesTo })
       const target = contexts[scenario.switchesTo]
       setResult({
         scenario,
+        decidedContext: target.label,
         notified: false,
         headline: `Context changed to ${target.label}`,
         detail: `${target.label} mode now applies: ${describeContextRule(
           target,
-        ).toLowerCase()}. Try Scenario A again to compare how the same event is handled in a different mode.`,
+        ).toLowerCase()}. Re-run Scenario A to compare how the same event is handled in this mode.`,
       })
       return
     }
 
-    if (scenario.outcome === 'ignored') {
-      setResult({
-        scenario,
-        notified: false,
-        headline: 'No alert triggered',
-        detail: scenario.decisionNote,
-      })
-      return
-    }
+    // The decision is computed from the ACTIVE mode's rules — not hard-coded —
+    // so changing settings on the Contexts screen genuinely changes the result.
+    const relevant = scenario.relevant
+    const notificationsOn = mode.notificationsEnabled
+    const clearsThreshold = meetsThreshold(scenario.priority, mode.minPriority)
+    const notified = relevant && notificationsOn && clearsThreshold
 
-    // outcome === 'alert' — respect the user's channel/intensity choices.
-    const intensity = intensityProfile[alerts.intensity].label.toLowerCase()
-    if (music.playing && audioEnabled) music.duck(1300)
-    alertPlayback.preview(alerts)
-    setResult({
-      scenario,
-      notified: true,
-      headline: 'Alert triggered',
-      detail: `${describeChannel(alerts)} at ${intensity} intensity.${
+    let detail: string
+    if (!relevant) {
+      detail =
+        'Assumed not relevant to your walking path, so no notification is triggered. Your music keeps playing.'
+    } else if (!notificationsOn) {
+      detail = `${mode.label} mode has notifications switched off, so this event stays silent.`
+    } else if (!clearsThreshold) {
+      detail = `${mode.label} mode only alerts for ${priorityLabel[
+        mode.minPriority
+      ].toLowerCase()}-priority events and above. This event is ${priorityLabel[
+        scenario.priority
+      ].toLowerCase()} priority, so it is filtered out.`
+    } else {
+      const intensity = intensityProfile[alerts.intensity].label.toLowerCase()
+      if (music.playing && audioEnabled) music.duck(1300)
+      alertPlayback.preview(alerts)
+      detail = `${describeChannel(alerts)} at ${intensity} intensity.${
         audioEnabled && music.playing
           ? ' The demo music briefly lowered so the alert is audible.'
           : ''
-      }`,
+      }`
+    }
+
+    setResult({
+      scenario,
+      decidedContext: mode.label,
+      notified,
+      headline: notified ? 'Alert triggered' : 'No alert triggered',
+      detail,
     })
   }
 
@@ -98,7 +115,7 @@ export function DemoScreen() {
           </div>
           <Link
             to="/alerts"
-            className="shrink-0 rounded-pill border border-ink-200 bg-white px-3 py-1.5 text-sm font-medium text-ink-800 transition-colors hover:bg-ink-50"
+            className="inline-flex min-h-[44px] shrink-0 items-center rounded-pill border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 transition-colors hover:bg-ink-50"
           >
             Edit
           </Link>
@@ -159,8 +176,13 @@ export function DemoScreen() {
             action={<SimulatedLabel text="Assumed decision" />}
           />
           <dl className="space-y-2 text-sm">
-            <Row label="Context" value={contexts[activeContext].label} />
-            <Row label="Detected event" value={result.scenario.detectedEvent} />
+            <Row label="Context" value={result.decidedContext} />
+            <Row
+              label="Detected event"
+              value={`${result.scenario.detectedEvent} (${priorityLabel[
+                result.scenario.priority
+              ].toLowerCase()} priority)`}
+            />
             <Row
               label="Decision"
               value={result.notified ? 'Notify' : 'Do not notify'}
@@ -223,12 +245,14 @@ function ScenarioCard({
       : scenario.outcome === 'context-change'
         ? 'brand'
         : 'neutral'
+  // Describes the nature of the scenario. The actual alert decision depends
+  // on the active mode's rules and is shown in the result, not pre-judged here.
   const outcomeLabel =
     scenario.outcome === 'alert'
-      ? 'Triggers alert'
+      ? 'Relevant event'
       : scenario.outcome === 'context-change'
-        ? 'Changes mode'
-        : 'No alert'
+        ? 'Mode change'
+        : 'Not relevant'
 
   return (
     <Card>
@@ -241,9 +265,9 @@ function ScenarioCard({
         </span>
         <div className="flex-1">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-ink-900">
+            <h3 className="text-base font-semibold text-ink-900">
               {scenario.title}
-            </h2>
+            </h3>
             <Badge tone={tone}>{outcomeLabel}</Badge>
           </div>
           <p className="mt-1 text-sm text-ink-500">{scenario.situation}</p>

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Badge, Card, CardHeader, SimulatedLabel, Toggle } from '../components/ui'
 import { useAppState } from '../state/AppContext'
+import { channelLabel } from '../lib/describe'
 import { ScreenIntro } from './ScreenIntro'
 
 export function HomeScreen() {
@@ -55,9 +56,9 @@ export function HomeScreen() {
           </div>
           <Link
             to="/contexts"
-            className="rounded-pill border border-ink-200 bg-white px-3 py-1.5 text-sm font-medium text-ink-800 transition-colors hover:bg-ink-50"
+            className="inline-flex min-h-[44px] items-center rounded-pill border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 transition-colors hover:bg-ink-50"
           >
-            Change
+            Edit
           </Link>
         </div>
       </Card>
@@ -66,7 +67,7 @@ export function HomeScreen() {
       <Card>
         <CardHeader title="Quick settings" />
         <div className="grid grid-cols-2 gap-3">
-          <QuickLink to="/alerts" title="Alerts" value={labelForChannel(alerts.channel)} />
+          <QuickLink to="/alerts" title="Alerts" value={channelLabel(alerts)} />
           <QuickLink
             to="/contexts"
             title="Context"
@@ -90,13 +91,4 @@ function QuickLink({ to, title, value }: { to: string; title: string; value: str
   )
 }
 
-function labelForChannel(channel: string): string {
-  switch (channel) {
-    case 'audio':
-      return 'Audio'
-    case 'haptic':
-      return 'Haptic'
-    default:
-      return 'Combined'
-  }
-}
+

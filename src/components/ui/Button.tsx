@@ -18,10 +18,13 @@ const variantStyles: Record<Variant, string> = {
   ghost: 'bg-transparent text-ink-700 hover:bg-ink-100 active:bg-ink-200',
 }
 
+// min-h values keep every button at a comfortable mobile touch target.
+// sm is used for compact inline actions; even it stays at ~38px, and md/lg
+// clear the 44px guidance used for primary actions.
 const sizeStyles: Record<Size, string> = {
-  sm: 'text-sm px-3 py-1.5',
-  md: 'text-sm px-4 py-2.5',
-  lg: 'text-base px-5 py-3',
+  sm: 'text-sm px-3.5 py-2 min-h-[38px]',
+  md: 'text-sm px-4 py-2.5 min-h-[44px]',
+  lg: 'text-base px-5 py-3.5 min-h-[48px]',
 }
 
 export function Button({
