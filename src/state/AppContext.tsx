@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useMemo,
   useReducer,
   type ReactNode,
@@ -9,8 +10,10 @@ import type {
   AlertChannel,
   AlertIntensity,
   AppState,
+  AudioCueId,
   ContextModeId,
   EventPriority,
+  HapticPatternId,
 } from '../types'
 import { defaultAppState } from './defaults'
 
@@ -20,6 +23,8 @@ type Action =
   | { type: 'SET_ALERT_CHANNEL'; channel: AlertChannel }
   | { type: 'SET_ALERT_INTENSITY'; intensity: AlertIntensity }
   | { type: 'SET_VOLUME'; volume: number }
+  | { type: 'SET_AUDIO_CUE'; cue: AudioCueId }
+  | { type: 'SET_HAPTIC_PATTERN'; pattern: HapticPatternId }
   | { type: 'SET_ACTIVE_CONTEXT'; context: ContextModeId }
   | { type: 'TOGGLE_CONTEXT_NOTIFICATIONS'; context: ContextModeId }
   | { type: 'SET_CONTEXT_MIN_PRIORITY'; context: ContextModeId; priority: EventPriority }
@@ -39,6 +44,13 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         alerts: { ...state.alerts, volume: clamp(action.volume, 0, 100) },
+      }
+    case 'SET_AUDIO_CUE':
+      return { ...state, alerts: { ...state.alerts, audioCue: action.cue } }
+    case 'SET_HAPTIC_PATTERN':
+      return {
+        ...state,
+        alerts: { ...state.alerts, hapticPattern: action.pattern },
       }
     case 'SET_ACTIVE_CONTEXT':
       return { ...state, activeContext: action.context }
@@ -74,6 +86,32 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+const STORAGE_KEY = 'smart-earbuds-prototype-state'
+
+/**
+ * Load persisted state from localStorage, merged over the defaults so new
+ * fields added in later versions still have sensible values. Persistence
+ * keeps prototype settings across a page refresh; in-session navigation is
+ * already covered by React context.
+ */
+function loadInitialState(): AppState {
+  if (typeof window === 'undefined') return defaultAppState
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return defaultAppState
+    const parsed = JSON.parse(raw) as Partial<AppState>
+    return {
+      ...defaultAppState,
+      ...parsed,
+      earbuds: { ...defaultAppState.earbuds, ...parsed.earbuds },
+      alerts: { ...defaultAppState.alerts, ...parsed.alerts },
+      contexts: { ...defaultAppState.contexts, ...parsed.contexts },
+    }
+  } catch {
+    return defaultAppState
+  }
+}
+
 interface AppContextValue {
   state: AppState
   dispatch: React.Dispatch<Action>
@@ -82,7 +120,17 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null)
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, defaultAppState)
+  const [state, dispatch] = useReducer(reducer, undefined, loadInitialState)
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    } catch {
+      // Storage may be unavailable (private mode); preferences still persist
+      // in memory for the running session.
+    }
+  }, [state])
+
   const value = useMemo(() => ({ state, dispatch }), [state])
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
 }

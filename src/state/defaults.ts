@@ -1,4 +1,80 @@
-import type { AppState, ContextMode, ContextModeId, SimulatedEvent } from '../types'
+import type {
+  AppState,
+  AudioCue,
+  AudioCueId,
+  ContextMode,
+  ContextModeId,
+  HapticPattern,
+  HapticPatternId,
+  SimulatedEvent,
+} from '../types'
+
+/**
+ * Audio cue catalogue. Each cue is a short sequence of pure tones that the
+ * Web Audio API synthesises at runtime — distinct, simple and recognisable,
+ * with no external audio files to licence.
+ */
+export const audioCues: AudioCue[] = [
+  {
+    id: 'chime',
+    label: 'Chime',
+    description: 'A soft two-note rise. Gentle and unobtrusive.',
+    tones: [
+      { frequency: 660, duration: 0.14 },
+      { frequency: 880, duration: 0.18 },
+    ],
+  },
+  {
+    id: 'ping',
+    label: 'Ping',
+    description: 'A single clear tone. Quick and easy to notice.',
+    tones: [{ frequency: 988, duration: 0.18 }],
+  },
+  {
+    id: 'marimba',
+    label: 'Marimba',
+    description: 'Three warm notes. Distinct without being sharp.',
+    tones: [
+      { frequency: 523, duration: 0.12 },
+      { frequency: 659, duration: 0.12 },
+      { frequency: 784, duration: 0.16 },
+    ],
+  },
+]
+
+/**
+ * Haptic pattern catalogue. Durations follow the Vibration API shape
+ * ([vibrate, pause, vibrate, ...] in ms). These drive an on-screen
+ * animation (and navigator.vibrate on supported phones) — never the earbuds.
+ */
+export const hapticPatterns: HapticPattern[] = [
+  {
+    id: 'single',
+    label: 'Single tap',
+    description: 'One short tap. The most subtle option.',
+    pattern: [120],
+  },
+  {
+    id: 'double',
+    label: 'Double tap',
+    description: 'Two quick taps. Easy to distinguish from a single tap.',
+    pattern: [90, 90, 90],
+  },
+  {
+    id: 'pulse',
+    label: 'Long pulse',
+    description: 'One longer buzz. The most noticeable option.',
+    pattern: [400],
+  },
+]
+
+export function getAudioCue(id: AudioCueId): AudioCue {
+  return audioCues.find((c) => c.id === id) ?? audioCues[0]
+}
+
+export function getHapticPattern(id: HapticPatternId): HapticPattern {
+  return hapticPatterns.find((p) => p.id === id) ?? hapticPatterns[0]
+}
 
 /** Default notification rules for each context mode. */
 const contextModes: Record<ContextModeId, ContextMode> = {
@@ -36,6 +112,8 @@ export const defaultAppState: AppState = {
     channel: 'combined',
     intensity: 'standard',
     volume: 60,
+    audioCue: 'chime',
+    hapticPattern: 'double',
   },
   activeContext: 'walking',
   contexts: contextModes,
