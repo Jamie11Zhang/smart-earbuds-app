@@ -28,6 +28,7 @@ type Action =
   | { type: 'SET_ACTIVE_CONTEXT'; context: ContextModeId }
   | { type: 'TOGGLE_CONTEXT_NOTIFICATIONS'; context: ContextModeId }
   | { type: 'SET_CONTEXT_MIN_PRIORITY'; context: ContextModeId; priority: EventPriority }
+  | { type: 'RESET_ALL' }
 
 function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
@@ -54,6 +55,10 @@ function reducer(state: AppState, action: Action): AppState {
       }
     case 'SET_ACTIVE_CONTEXT':
       return { ...state, activeContext: action.context }
+    case 'RESET_ALL':
+      // Restore every preference to its default. Used by the reset control
+      // so a facilitator can return to a known baseline between participants.
+      return defaultAppState
     case 'TOGGLE_CONTEXT_NOTIFICATIONS': {
       const ctx = state.contexts[action.context]
       return {

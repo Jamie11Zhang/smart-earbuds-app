@@ -1,170 +1,269 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppContext'
-import { audioCues, hapticPatterns, simulatedEvents } from '../state/defaults'
-import { meetsThreshold, priorityLabel } from '../lib/priority'
+import { scenarios, type Scenario } from '../state/defaults'
 import { intensityProfile } from '../lib/intensity'
+import { channelLabel, describeChannel, describeContextRule } from '../lib/describe'
 import { useAlertPlayback } from '../lib/useAlertPlayback'
-import type { SimulatedEvent } from '../types'
+import { useDemoAudio } from '../lib/useDemoAudio'
 import { Badge, Button, Card, CardHeader, SimulatedLabel } from '../components/ui'
 import { HapticVisualizer } from '../components/HapticVisualizer'
-import { PlayIcon } from '../components/ui/Icon'
+import { PlayIcon, SpeakerIcon } from '../components/ui/Icon'
 import { cn } from '../lib/cn'
 import { ScreenIntro } from './ScreenIntro'
 
-interface Outcome {
-  event: SimulatedEvent
+interface RunResult {
+  scenario: Scenario
   notified: boolean
-  reason: string
+  headline: string
+  detail: string
 }
 
 export function DemoScreen() {
-  const { state } = useAppState()
+  const { state, dispatch } = useAppState()
   const { alerts, activeContext, contexts } = state
   const mode = contexts[activeContext]
-  const { preview, hapticActive } = useAlertPlayback()
-  const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const alertPlayback = useAlertPlayback()
+  const music = useDemoAudio()
+  const [result, setResult] = useState<RunResult | null>(null)
 
   const hapticEnabled = alerts.channel === 'haptic' || alerts.channel === 'combined'
+  const audioEnabled = alerts.channel === 'audio' || alerts.channel === 'combined'
 
-  function trigger(event: SimulatedEvent) {
-    // Decide whether this event would notify under the active context rules.
-    let notified = true
-    let reason = ''
-    if (!mode.notificationsEnabled) {
-      notified = false
-      reason = `${mode.label} mode has notifications switched off, so this event stays silent.`
-    } else if (!meetsThreshold(event.priority, mode.minPriority)) {
-      notified = false
-      reason = `${mode.label} mode only alerts for ${priorityLabel[
-        mode.minPriority
-      ].toLowerCase()}-priority events or above. This event is ${priorityLabel[
-        event.priority
-      ].toLowerCase()} priority, so it is filtered out.`
-    } else {
-      reason = `Alerting with your ${describeChannel()} at ${intensityProfile[
-        alerts.intensity
-      ].label.toLowerCase()} intensity.`
-      preview(alerts)
+  function runScenario(scenario: Scenario) {
+    // Scenario C changes the simulated context; others assume their context.
+    if (scenario.outcome === 'context-change' && scenario.switchesTo) {
+      dispatch({ type: 'SET_ACTIVE_CONTEXT', context: scenario.switchesTo })
+      const target = contexts[scenario.switchesTo]
+      setResult({
+        scenario,
+        notified: false,
+        headline: `Context changed to ${target.label}`,
+        detail: `${target.label} mode now applies: ${describeContextRule(
+          target,
+        ).toLowerCase()}. Try Scenario A again to compare how the same event is handled in a different mode.`,
+      })
+      return
     }
-    setOutcome({ event, notified, reason })
+
+    if (scenario.outcome === 'ignored') {
+      setResult({
+        scenario,
+        notified: false,
+        headline: 'No alert triggered',
+        detail: scenario.decisionNote,
+      })
+      return
+    }
+
+    // outcome === 'alert' — respect the user's channel/intensity choices.
+    const intensity = intensityProfile[alerts.intensity].label.toLowerCase()
+    if (music.playing && audioEnabled) music.duck(1300)
+    alertPlayback.preview(alerts)
+    setResult({
+      scenario,
+      notified: true,
+      headline: 'Alert triggered',
+      detail: `${describeChannel(alerts)} at ${intensity} intensity.${
+        audioEnabled && music.playing
+          ? ' The demo music briefly lowered so the alert is audible.'
+          : ''
+      }`,
+    })
   }
 
-  function describeChannel(): string {
-    const cue = audioCues.find((c) => c.id === alerts.audioCue)?.label ?? 'sound'
-    const pat =
-      hapticPatterns.find((p) => p.id === alerts.hapticPattern)?.label ?? 'vibration'
-    switch (alerts.channel) {
-      case 'audio':
-        return `"${cue}" sound`
-      case 'haptic':
-        return `"${pat}" vibration`
-      default:
-        return `"${cue}" sound and "${pat}" vibration`
-    }
+  function reset() {
+    music.stop()
+    setResult(null)
+    dispatch({ type: 'RESET_ALL' })
   }
 
   return (
     <div className="space-y-4">
       <ScreenIntro>
-        Trigger a simulated event and see how your current settings shape the
-        result. Every event here is triggered by you — the app does not detect
-        anything in the real world.
+        A controlled walkthrough for indoor testing. You trigger each scenario;
+        the prototype shows the simulated event, the assumed decision, and the
+        resulting alert using your current settings. Nothing here detects the
+        real world.
       </ScreenIntro>
 
-      {/* Current settings summary, so the link to Alerts is clear */}
+      {/* Status strip: current context + alert style + music */}
       <Card compact className="bg-ink-50">
         <div className="flex items-center justify-between gap-3">
           <div className="text-sm">
-            <p className="font-medium text-ink-800">Using your settings</p>
-            <p className="mt-0.5 text-ink-500">
-              {mode.label} mode · {describeChannel()}
+            <p className="font-medium text-ink-800">
+              Context: {mode.label} · {channelLabel(alerts)}
             </p>
+            <p className="mt-0.5 text-ink-500">{describeContextRule(mode)}</p>
           </div>
           <Link
             to="/alerts"
-            className="rounded-pill border border-ink-200 bg-white px-3 py-1.5 text-sm font-medium text-ink-800 transition-colors hover:bg-ink-50"
+            className="shrink-0 rounded-pill border border-ink-200 bg-white px-3 py-1.5 text-sm font-medium text-ink-800 transition-colors hover:bg-ink-50"
           >
             Edit
           </Link>
         </div>
       </Card>
 
-      {/* Event triggers */}
-      <Card>
-        <CardHeader title="Simulated events" action={<SimulatedLabel />} />
-        <div className="space-y-2">
-          {simulatedEvents.map((event) => (
-            <button
-              key={event.id}
-              type="button"
-              onClick={() => trigger(event)}
-              className={cn(
-                'flex w-full items-center justify-between gap-3 rounded-card border p-3 text-left transition-colors',
-                outcome?.event.id === event.id
-                  ? 'border-brand-400 bg-brand-50'
-                  : 'border-ink-200 bg-white hover:bg-ink-50',
-              )}
-            >
-              <span>
-                <span className="block text-sm font-semibold text-ink-900">
-                  {event.label}
-                </span>
-                <span className="block text-xs text-ink-500">
-                  {event.description}
-                </span>
-              </span>
-              <span className="flex items-center gap-2">
-                <Badge
-                  tone={
-                    event.priority === 'high'
-                      ? 'alert'
-                      : event.priority === 'medium'
-                        ? 'brand'
-                        : 'neutral'
-                  }
-                >
-                  {priorityLabel[event.priority]}
-                </Badge>
-                <span className="text-ink-400">
-                  <PlayIcon />
-                </span>
-              </span>
-            </button>
-          ))}
+      {/* Demo music control */}
+      <Card compact>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-ink-500">
+              <SpeakerIcon />
+            </span>
+            <div>
+              <p className="text-sm font-medium text-ink-800">Demo music</p>
+              <p className="text-xs text-ink-500">
+                {music.playing
+                  ? music.ducked
+                    ? 'Lowered for an alert…'
+                    : 'Playing'
+                  : 'Stopped'}
+              </p>
+            </div>
+            <SimulatedLabel text="Synth loop" />
+          </div>
+          <Button
+            variant={music.playing ? 'secondary' : 'primary'}
+            size="sm"
+            onClick={() => (music.playing ? music.stop() : music.start())}
+          >
+            {music.playing ? 'Stop music' : 'Play music'}
+          </Button>
         </div>
       </Card>
 
-      {/* Outcome */}
-      {outcome && (
+      {/* Scenarios */}
+      <div className="space-y-3">
+        {scenarios.map((scenario) => (
+          <ScenarioCard
+            key={scenario.id}
+            scenario={scenario}
+            onRun={() => runScenario(scenario)}
+            active={result?.scenario.id === scenario.id}
+          />
+        ))}
+      </div>
+
+      {/* Result */}
+      {result && (
         <Card
           className={cn(
-            outcome.notified ? 'border-brand-300 bg-brand-50' : 'border-ink-200',
+            result.notified ? 'border-brand-300 bg-brand-50' : 'border-ink-200',
           )}
         >
           <CardHeader
-            title={outcome.notified ? 'Alert delivered' : 'No alert'}
-            subtitle={outcome.event.label}
-            action={<SimulatedLabel />}
+            title={result.headline}
+            subtitle={`Scenario ${result.scenario.letter} — ${result.scenario.title}`}
+            action={<SimulatedLabel text="Assumed decision" />}
           />
-          <div className="flex items-center justify-between gap-4">
-            <p className="flex-1 text-sm text-ink-700">{outcome.reason}</p>
-            {outcome.notified && hapticEnabled && (
-              <HapticVisualizer active={hapticActive} size="sm" />
-            )}
-          </div>
-          {outcome.notified && (
-            <Button
-              variant="secondary"
-              size="sm"
-              className="mt-4"
-              onClick={() => preview(alerts)}
-            >
-              <PlayIcon /> Replay alert
-            </Button>
+          <dl className="space-y-2 text-sm">
+            <Row label="Context" value={contexts[activeContext].label} />
+            <Row label="Detected event" value={result.scenario.detectedEvent} />
+            <Row
+              label="Decision"
+              value={result.notified ? 'Notify' : 'Do not notify'}
+            />
+          </dl>
+          <p className="mt-3 text-sm text-ink-700">{result.detail}</p>
+
+          {result.notified && (
+            <div className="mt-4 flex items-center justify-between gap-4">
+              {hapticEnabled && (
+                <HapticVisualizer active={alertPlayback.hapticActive} size="sm" />
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                className="ml-auto"
+                onClick={() => {
+                  if (music.playing && audioEnabled) music.duck(1300)
+                  alertPlayback.preview(alerts)
+                }}
+              >
+                <PlayIcon /> Replay alert
+              </Button>
+            </div>
           )}
         </Card>
       )}
+
+      {/* Reset for usability testing */}
+      <Card compact className="border-dashed border-ink-300">
+        <div className="flex items-center justify-between gap-3">
+          <div className="text-sm">
+            <p className="font-medium text-ink-800">Reset for next participant</p>
+            <p className="text-xs text-ink-500">
+              Clears the result, stops the music and restores all default
+              settings.
+            </p>
+          </div>
+          <Button variant="secondary" size="sm" onClick={reset}>
+            Reset
+          </Button>
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+function ScenarioCard({
+  scenario,
+  onRun,
+  active,
+}: {
+  scenario: Scenario
+  onRun: () => void
+  active: boolean
+}) {
+  const tone =
+    scenario.outcome === 'alert'
+      ? 'alert'
+      : scenario.outcome === 'context-change'
+        ? 'brand'
+        : 'neutral'
+  const outcomeLabel =
+    scenario.outcome === 'alert'
+      ? 'Triggers alert'
+      : scenario.outcome === 'context-change'
+        ? 'Changes mode'
+        : 'No alert'
+
+  return (
+    <Card>
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pill bg-brand-100 text-sm font-semibold text-brand-700"
+        >
+          {scenario.letter}
+        </span>
+        <div className="flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-ink-900">
+              {scenario.title}
+            </h2>
+            <Badge tone={tone}>{outcomeLabel}</Badge>
+          </div>
+          <p className="mt-1 text-sm text-ink-500">{scenario.situation}</p>
+          <Button
+            className={cn('mt-3 w-full', active && 'ring-2 ring-brand-300')}
+            onClick={onRun}
+          >
+            <PlayIcon /> Run scenario {scenario.letter}
+          </Button>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="text-ink-500">{label}</dt>
+      <dd className="text-right font-medium text-ink-800">{value}</dd>
     </div>
   )
 }

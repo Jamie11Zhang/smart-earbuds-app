@@ -149,3 +149,68 @@ export const simulatedEvents: SimulatedEvent[] = [
     priority: 'low',
   },
 ]
+
+/** The kind of outcome a scenario step produces. */
+export type ScenarioOutcome = 'alert' | 'ignored' | 'context-change'
+
+/**
+ * The three scripted scenarios for a controlled, indoor evaluation.
+ * Each is manually triggered. The "assumed decision" copy is written so it is
+ * clearly a scripted assumption, never a claim of real-world detection.
+ */
+export interface Scenario {
+  id: 'cyclist' | 'traffic' | 'transit'
+  letter: 'A' | 'B' | 'C'
+  title: string
+  /** The simulated situation the facilitator reads out / the user imagines. */
+  situation: string
+  /** What the (simulated) system "detects". */
+  detectedEvent: string
+  /** The outcome kind, which drives what the prototype does. */
+  outcome: ScenarioOutcome
+  /** The mode this scenario assumes you start in. */
+  assumedContext: ContextModeId
+  /** For a context-change scenario, the mode it switches to. */
+  switchesTo?: ContextModeId
+  /** Plain-language explanation of the decision shown to the user. */
+  decisionNote: string
+}
+
+export const scenarios: Scenario[] = [
+  {
+    id: 'cyclist',
+    letter: 'A',
+    title: 'Approaching cyclist',
+    situation:
+      'You are walking and listening to music. A cyclist approaches from behind.',
+    detectedEvent: 'Approaching cyclist (relevant to your path)',
+    outcome: 'alert',
+    assumedContext: 'walking',
+    decisionNote:
+      'Treated as relevant while walking, so the prototype triggers your selected alert and briefly lowers the music.',
+  },
+  {
+    id: 'traffic',
+    letter: 'B',
+    title: 'Adjacent road traffic',
+    situation:
+      'Vehicles pass on a nearby road, but they are not on your walking path.',
+    detectedEvent: 'Passing traffic (assumed not relevant to your path)',
+    outcome: 'ignored',
+    assumedContext: 'walking',
+    decisionNote:
+      'Assumed not relevant to your route, so no routine notification is triggered. Your music continues uninterrupted.',
+  },
+  {
+    id: 'transit',
+    letter: 'C',
+    title: 'Entering public transport',
+    situation: 'You board a bus or train. Your context changes.',
+    detectedEvent: 'Context change: Walking → Transit',
+    outcome: 'context-change',
+    assumedContext: 'walking',
+    switchesTo: 'transit',
+    decisionNote:
+      'The simulated context switches to Transit, and that mode\u2019s notification preferences take over.',
+  },
+]
