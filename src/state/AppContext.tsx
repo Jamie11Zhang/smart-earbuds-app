@@ -11,6 +11,7 @@ import type {
   AlertIntensity,
   AppState,
   AudioCueId,
+  ContextMode,
   ContextModeId,
   DuckingBehaviour,
   EventCategoryId,
@@ -148,24 +149,75 @@ function clamp(value: number, min: number, max: number): number {
 const STORAGE_KEY = 'smart-earbuds-prototype-state'
 
 /**
- * Load persisted state from localStorage, merged over the defaults so new
- * fields added in later versions still have sensible values. Persistence
- * keeps prototype settings across a page refresh; in-session navigation is
- * already covered by React context.
+ * Schema version for the persisted state. Bump this whenever the AppState
+ * shape changes in a way that older saved data cannot safely satisfy. On load,
+ * state saved under a different version is discarded in favour of the current
+ * defaults — this prevents a stale/incompatible saved shape (e.g. an old
+ * `activeContext` value, or context modes lacking the newer per-category
+ * fields) from crashing a screen that reads those fields.
+ */
+const STATE_VERSION = 3
+
+interface PersistedState {
+  version: number
+  state: AppState
+}
+
+/** True only if a context mode object has all the fields current screens read. */
+function isValidMode(m: unknown): m is ContextMode {
+  const mode = m as Partial<ContextMode> | null
+  return (
+    !!mode &&
+    typeof mode.label === 'string' &&
+    typeof mode.purpose === 'string' &&
+    !!mode.enabledCategories &&
+    typeof mode.preferredChannel === 'string' &&
+    typeof mode.ducking === 'string'
+  )
+}
+
+/**
+ * Load persisted state from localStorage. Validates the version and the
+ * critical invariants (every context mode well-formed; activeContext points at
+ * a real mode). Anything missing or incompatible falls back to defaults, so a
+ * returning visitor with old data always gets a working app rather than a
+ * blank screen.
  */
 function loadInitialState(): AppState {
   if (typeof window === 'undefined') return defaultAppState
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return defaultAppState
-    const parsed = JSON.parse(raw) as Partial<AppState>
+
+    const parsed = JSON.parse(raw) as Partial<PersistedState>
+    // Discard any state from an older/unknown schema version.
+    if (!parsed || parsed.version !== STATE_VERSION || !parsed.state) {
+      return defaultAppState
+    }
+    const s = parsed.state
+
+    // Deep-merge each context mode over its default so missing fields are
+    // always present, and drop anything that still isn't a valid mode.
+    const contexts = { ...defaultAppState.contexts }
+    for (const id of Object.keys(defaultAppState.contexts) as ContextModeId[]) {
+      const merged = { ...defaultAppState.contexts[id], ...s.contexts?.[id] }
+      contexts[id] = isValidMode(merged) ? merged : defaultAppState.contexts[id]
+    }
+
+    // Guard activeContext against stale/unknown keys.
+    const activeContext: ContextModeId =
+      s.activeContext && s.activeContext in contexts
+        ? s.activeContext
+        : defaultAppState.activeContext
+
     return {
       ...defaultAppState,
-      ...parsed,
-      earbuds: { ...defaultAppState.earbuds, ...parsed.earbuds },
-      alerts: { ...defaultAppState.alerts, ...parsed.alerts },
-      overrides: { ...defaultAppState.overrides, ...parsed.overrides },
-      contexts: { ...defaultAppState.contexts, ...parsed.contexts },
+      ...s,
+      earbuds: { ...defaultAppState.earbuds, ...s.earbuds },
+      alerts: { ...defaultAppState.alerts, ...s.alerts },
+      overrides: { ...defaultAppState.overrides, ...s.overrides },
+      contexts,
+      activeContext,
     }
   } catch {
     return defaultAppState
@@ -184,7 +236,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+      const envelope: PersistedState = { version: STATE_VERSION, state }
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope))
     } catch {
       // Storage may be unavailable (private mode); preferences still persist
       // in memory for the running session.
