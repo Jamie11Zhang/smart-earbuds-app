@@ -73,6 +73,7 @@ export function resolveAlert(
     volume: def.volume,
     audioCue: ov?.audioCue ?? def.audioCue,
     hapticPattern: ov?.hapticPattern ?? def.hapticPattern,
+    hapticSide: ov?.hapticSide ?? def.hapticSide,
   }
 
   // Layer 1: critical events always fire and ignore routine suppression.

@@ -1,10 +1,6 @@
 import { useState } from 'react'
 import { useAppState } from '../state/AppContext'
-import {
-  audioCues,
-  eventCategories,
-  hapticPatterns,
-} from '../state/defaults'
+import { audioCues, eventCategories } from '../state/defaults'
 import { intensityOrder, intensityProfile } from '../lib/intensity'
 import { channelLabel } from '../lib/describe'
 import { overrideIsActive } from '../lib/resolveAlert'
@@ -17,6 +13,7 @@ import type {
   EventCategoryId,
   EventOverride,
   HapticPatternId,
+  HapticSide,
 } from '../types'
 import {
   Badge,
@@ -29,6 +26,7 @@ import {
 } from '../components/ui'
 import { CheckIcon, PlayIcon } from '../components/ui/Icon'
 import { HapticVisualizer } from '../components/HapticVisualizer'
+import { HapticPatternPreview } from '../components/HapticPatternPreview'
 import { cn } from '../lib/cn'
 import { ScreenIntro } from './ScreenIntro'
 
@@ -65,10 +63,12 @@ export function AlertsScreen() {
           onPattern={(pattern) =>
             dispatch({ type: 'SET_HAPTIC_PATTERN', pattern })
           }
+          onSide={(side) => dispatch({ type: 'SET_HAPTIC_SIDE', side })}
           onIntensity={(intensity) =>
             dispatch({ type: 'SET_ALERT_INTENSITY', intensity })
           }
           onPreview={(channel) => playback.preview(alerts, channel)}
+          onVibrate={() => playback.preview(alerts, 'haptic')}
           hapticActive={playback.hapticActive}
           vibrationSupported={playback.vibrationSupported}
         />
@@ -123,8 +123,10 @@ function AlertEditor({
   onChannel,
   onCue,
   onPattern,
+  onSide,
   onIntensity,
   onPreview,
+  onVibrate,
   hapticActive,
   vibrationSupported,
 }: {
@@ -132,8 +134,10 @@ function AlertEditor({
   onChannel: (c: AlertChannel) => void
   onCue: (c: AudioCueId) => void
   onPattern: (p: HapticPatternId) => void
+  onSide: (s: HapticSide) => void
   onIntensity: (i: AlertIntensity) => void
   onPreview: (channel?: AlertChannel) => void
+  onVibrate: () => void
   hapticActive: boolean
   vibrationSupported: boolean
 }) {
@@ -178,30 +182,14 @@ function AlertEditor({
       {hapticEnabled && (
         <div>
           <Label>Haptic pattern</Label>
-          <p className="mb-2 text-xs text-ink-500">
-            Shown on screen (and your phone may buzz). This stands in for the
-            earbud haptic — the earbuds don't produce it.
-          </p>
-          <div className="space-y-2">
-            {hapticPatterns.map((pat) => (
-              <OptionRow
-                key={pat.id}
-                selected={value.hapticPattern === pat.id}
-                title={pat.label}
-                description={pat.description}
-                onSelect={() => onPattern(pat.id)}
-                onPreview={() => onPreview('haptic')}
-                previewLabel={`Preview ${pat.label} vibration`}
-                beforePreview={() => onPattern(pat.id)}
-              />
-            ))}
-          </div>
-          {!vibrationSupported && (
-            <p className="mt-2 text-xs text-ink-400">
-              This device has no vibration API, so haptics show as the animation
-              only.
-            </p>
-          )}
+          <HapticPatternPreview
+            pattern={value.hapticPattern}
+            side={value.hapticSide}
+            onPatternChange={onPattern}
+            onSideChange={onSide}
+            vibrationSupported={vibrationSupported}
+            onVibrate={onVibrate}
+          />
         </div>
       )}
 
@@ -265,6 +253,7 @@ function EventOverrideCard({
     volume: fallback.volume,
     audioCue: override.audioCue ?? fallback.audioCue,
     hapticPattern: override.hapticPattern ?? fallback.hapticPattern,
+    hapticSide: override.hapticSide ?? fallback.hapticSide,
   }
 
   function enableCustom() {
@@ -277,6 +266,7 @@ function EventOverrideCard({
         channel: fallback.channel,
         audioCue: fallback.audioCue,
         hapticPattern: fallback.hapticPattern,
+        hapticSide: fallback.hapticSide,
         intensity: fallback.intensity,
       },
     })
@@ -333,10 +323,14 @@ function EventOverrideCard({
             onPattern={(hapticPattern) =>
               dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, hapticPattern } })
             }
+            onSide={(hapticSide) =>
+              dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, hapticSide } })
+            }
             onIntensity={(intensity) =>
               dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, intensity } })
             }
             onPreview={(channel) => playback.preview(effective, channel)}
+            onVibrate={() => playback.preview(effective, 'haptic')}
             hapticActive={playback.hapticActive}
             vibrationSupported={playback.vibrationSupported}
           />

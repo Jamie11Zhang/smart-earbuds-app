@@ -19,7 +19,10 @@ export type AlertIntensity = 'subtle' | 'standard' | 'strong'
 export type AudioCueId = 'chime' | 'ping' | 'marimba'
 
 /** Identifier of a selectable haptic pattern. */
-export type HapticPatternId = 'single' | 'double' | 'pulse'
+export type HapticPatternId = 'single' | 'double' | 'triple'
+
+/** Which earbud(s) a haptic pattern plays on. */
+export type HapticSide = 'left' | 'right' | 'both'
 
 /**
  * A short audio notification cue. Tones are synthesised at runtime with the
@@ -70,6 +73,8 @@ export interface AlertPreferences {
   audioCue: AudioCueId
   /** Which haptic pattern is used for the haptic part of an alert. */
   hapticPattern: HapticPatternId
+  /** Which earbud(s) the haptic plays on. */
+  hapticSide: HapticSide
 }
 
 /**
@@ -97,6 +102,7 @@ export interface EventOverride {
   channel?: AlertChannel
   audioCue?: AudioCueId
   hapticPattern?: HapticPatternId
+  hapticSide?: HapticSide
   intensity?: AlertIntensity
 }
 

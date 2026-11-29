@@ -53,20 +53,23 @@ export const hapticPatterns: HapticPattern[] = [
   {
     id: 'single',
     label: 'Single tap',
+    // One short buzz.
     description: 'One short tap. The most subtle option.',
-    pattern: [120],
+    pattern: [160],
   },
   {
     id: 'double',
+    // Two short buzzes with a clear gap between them.
     label: 'Double tap',
     description: 'Two quick taps. Easy to distinguish from a single tap.',
-    pattern: [90, 90, 90],
+    pattern: [130, 120, 130],
   },
   {
-    id: 'pulse',
-    label: 'Long pulse',
-    description: 'One longer buzz. The most noticeable option.',
-    pattern: [400],
+    id: 'triple',
+    // Three short buzzes — the most noticeable, most urgent-feeling rhythm.
+    label: 'Triple tap',
+    description: 'Three quick taps. The most noticeable rhythm.',
+    pattern: [110, 110, 110, 110, 110],
   },
 ]
 
@@ -182,6 +185,7 @@ export const defaultAppState: AppState = {
     volume: 60,
     audioCue: 'chime',
     hapticPattern: 'double',
+    hapticSide: 'both',
   },
   overrides: defaultOverrides,
   activeContext: 'walking',

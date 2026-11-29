@@ -16,6 +16,7 @@ import type {
   EventCategoryId,
   EventOverride,
   HapticPatternId,
+  HapticSide,
   InheritableChannel,
   RoutineCategoryId,
 } from '../types'
@@ -30,6 +31,7 @@ type Action =
   | { type: 'SET_VOLUME'; volume: number }
   | { type: 'SET_AUDIO_CUE'; cue: AudioCueId }
   | { type: 'SET_HAPTIC_PATTERN'; pattern: HapticPatternId }
+  | { type: 'SET_HAPTIC_SIDE'; side: HapticSide }
   // Layer B — per-event overrides
   | { type: 'SET_OVERRIDE'; category: EventCategoryId; patch: Partial<EventOverride> }
   | { type: 'RESET_OVERRIDE'; category: EventCategoryId }
@@ -66,6 +68,11 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         alerts: { ...state.alerts, hapticPattern: action.pattern },
+      }
+    case 'SET_HAPTIC_SIDE':
+      return {
+        ...state,
+        alerts: { ...state.alerts, hapticSide: action.side },
       }
     case 'SET_OVERRIDE':
       return {

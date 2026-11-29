@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppContext'
-import { scenarios, type Scenario } from '../state/defaults'
+import { getHapticPattern, scenarios, type Scenario } from '../state/defaults'
 import { intensityProfile } from '../lib/intensity'
 import { channelLabel, describeChannel, describeContextRule } from '../lib/describe'
 import { resolveAlert, type ResolvedAlert } from '../lib/resolveAlert'
@@ -177,7 +177,7 @@ export function DemoScreen() {
               />
             )}
             {result.resolved?.fires && (
-              <Row label="Feedback" value={channelLabel(result.resolved.prefs)} />
+              <Row label="Feedback" value={feedbackSummary(result.resolved)} />
             )}
           </dl>
           <p className="mt-3 text-sm text-ink-700">{result.detail}</p>
@@ -275,4 +275,18 @@ function Row({ label, value }: { label: string; value: string }) {
       <dd className="text-right font-medium text-ink-800">{value}</dd>
     </div>
   )
+}
+
+/** Feedback summary including the haptic pattern + side when haptic is used. */
+function feedbackSummary(resolved: ResolvedAlert): string {
+  const base = channelLabel(resolved.prefs)
+  if (resolved.prefs.channel === 'audio') return base
+  const pat = getHapticPattern(resolved.prefs.hapticPattern).label
+  const side =
+    resolved.prefs.hapticSide === 'both'
+      ? 'both'
+      : resolved.prefs.hapticSide === 'left'
+        ? 'left'
+        : 'right'
+  return `${base} · ${pat} (${side})`
 }
