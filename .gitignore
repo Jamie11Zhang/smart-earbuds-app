@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local verification/diagnostic scripts and captured artifacts (not part of the app)
+/diag.mjs
+/verify.mjs
+/shot.mjs
+.kiro/artifacts/
