@@ -1,6 +1,10 @@
-import { audioCues, hapticPatterns } from '../state/defaults'
-import { priorityLabel } from './priority'
-import type { AlertPreferences, ContextMode } from '../types'
+import { audioCues, hapticPatterns, routineCategories } from '../state/defaults'
+import type {
+  AlertChannel,
+  AlertPreferences,
+  ContextMode,
+  InheritableChannel,
+} from '../types'
 
 /** Human-readable summary of what an alert will feel/sound like. */
 export function describeChannel(alerts: AlertPreferences): string {
@@ -17,9 +21,10 @@ export function describeChannel(alerts: AlertPreferences): string {
   }
 }
 
-/** Short label for the alert channel, e.g. for chips. */
-export function channelLabel(alerts: AlertPreferences): string {
-  switch (alerts.channel) {
+/** Short label for an alert channel, e.g. for chips. Accepts prefs or a raw channel. */
+export function channelLabel(input: AlertPreferences | AlertChannel): string {
+  const channel = typeof input === 'string' ? input : input.channel
+  switch (channel) {
     case 'audio':
       return 'Audio'
     case 'haptic':
@@ -29,8 +34,16 @@ export function channelLabel(alerts: AlertPreferences): string {
   }
 }
 
-/** One-line summary of a context mode's notification rule. */
+/** Label for a mode's preferred-channel setting, including the inherit case. */
+export function inheritableChannelLabel(channel: InheritableChannel): string {
+  return channel === 'inherit' ? 'Use default' : channelLabel(channel)
+}
+
+/** One-line summary of which routine categories a mode allows. */
 export function describeContextRule(mode: ContextMode): string {
-  if (!mode.notificationsEnabled) return 'Notifications off'
-  return `Alerts ${priorityLabel[mode.minPriority].toLowerCase()} priority and above`
+  const on = routineCategories
+    .filter((c) => mode.enabledCategories[c.id])
+    .map((c) => c.label)
+  if (on.length === 0) return 'Routine cues off · emergencies only'
+  return `Routine: ${on.join(', ')}`
 }

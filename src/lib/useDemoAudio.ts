@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { DuckingBehaviour } from '../types'
 
 /**
  * A soft, looping background pad that stands in for "the music the user is
@@ -74,16 +75,25 @@ export function useDemoAudio() {
     setDucked(false)
   }, [])
 
-  /** Briefly lower the music, then restore it after `ms`. */
+  const PAUSED = 0.0001
+
+  /**
+   * Apply a ducking behaviour for `ms`, then restore full volume.
+   * - 'reduce' lowers the music so an alert is clear
+   * - 'pause' drops it to near-silent (a brief pause)
+   * - 'none' does nothing
+   */
   const duck = useCallback(
-    (ms = 1200) => {
+    (behaviour: DuckingBehaviour = 'reduce', ms = 1200) => {
+      if (behaviour === 'none') return
       const ctx = ctxRef.current
       const master = masterRef.current
       if (!ctx || !master) return
+      const target = behaviour === 'pause' ? PAUSED : DUCKED
       const now = ctx.currentTime
       master.gain.cancelScheduledValues(now)
       master.gain.setValueAtTime(master.gain.value, now)
-      master.gain.linearRampToValueAtTime(DUCKED, now + 0.08)
+      master.gain.linearRampToValueAtTime(target, now + 0.08)
       setDucked(true)
 
       if (restoreTimerRef.current) clearTimeout(restoreTimerRef.current)

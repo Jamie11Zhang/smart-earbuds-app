@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppContext'
 import { scenarios, type Scenario } from '../state/defaults'
 import { intensityProfile } from '../lib/intensity'
-import { meetsThreshold, priorityLabel } from '../lib/priority'
 import { channelLabel, describeChannel, describeContextRule } from '../lib/describe'
+import { resolveAlert, type ResolvedAlert } from '../lib/resolveAlert'
 import { useAlertPlayback } from '../lib/useAlertPlayback'
 import { useDemoAudio } from '../lib/useDemoAudio'
 import { Badge, Button, Card, CardHeader, SimulatedLabel } from '../components/ui'
@@ -15,78 +15,66 @@ import { ScreenIntro } from './ScreenIntro'
 
 interface RunResult {
   scenario: Scenario
-  /** The context label at the moment the decision was made. */
   decidedContext: string
-  notified: boolean
   headline: string
   detail: string
+  resolved?: ResolvedAlert
 }
 
 export function DemoScreen() {
   const { state, dispatch } = useAppState()
-  const { alerts, activeContext, contexts } = state
+  const { activeContext, contexts } = state
   const mode = contexts[activeContext]
   const alertPlayback = useAlertPlayback()
   const music = useDemoAudio()
   const [result, setResult] = useState<RunResult | null>(null)
 
-  const hapticEnabled = alerts.channel === 'haptic' || alerts.channel === 'combined'
-  const audioEnabled = alerts.channel === 'audio' || alerts.channel === 'combined'
+  function playResolved(resolved: ResolvedAlert) {
+    const audio = resolved.prefs.channel !== 'haptic'
+    if (music.playing && audio) music.duck(resolved.ducking, 1300)
+    alertPlayback.preview(resolved.prefs)
+  }
 
   function runScenario(scenario: Scenario) {
-    // Scenario C: the context changes, then that mode's rules take over.
-    if (scenario.outcome === 'context-change' && scenario.switchesTo) {
+    // Context-change scenario: switch mode, then its rules apply.
+    if (scenario.kind === 'context-change' && scenario.switchesTo) {
       dispatch({ type: 'SET_ACTIVE_CONTEXT', context: scenario.switchesTo })
       const target = contexts[scenario.switchesTo]
       setResult({
         scenario,
         decidedContext: target.label,
-        notified: false,
         headline: `Context changed to ${target.label}`,
-        detail: `${target.label} mode now applies: ${describeContextRule(
+        detail: `${target.label} mode now applies — ${describeContextRule(
           target,
-        ).toLowerCase()}. Re-run Scenario A to compare how the same event is handled in this mode.`,
+        ).toLowerCase()}. Re-run another scenario to compare how it behaves here.`,
       })
       return
     }
 
-    // The decision is computed from the ACTIVE mode's rules — not hard-coded —
-    // so changing settings on the Contexts screen genuinely changes the result.
-    const relevant = scenario.relevant
-    const notificationsOn = mode.notificationsEnabled
-    const clearsThreshold = meetsThreshold(scenario.priority, mode.minPriority)
-    const notified = relevant && notificationsOn && clearsThreshold
+    // Event scenario: resolve through the full settings hierarchy.
+    const category = scenario.category!
+    const resolved = resolveAlert(category, state, scenario.relevant ?? true)
 
-    let detail: string
-    if (!relevant) {
-      detail =
-        'Assumed not relevant to your walking path, so no notification is triggered. Your music keeps playing.'
-    } else if (!notificationsOn) {
-      detail = `${mode.label} mode has notifications switched off, so this event stays silent.`
-    } else if (!clearsThreshold) {
-      detail = `${mode.label} mode only alerts for ${priorityLabel[
-        mode.minPriority
-      ].toLowerCase()}-priority events and above. This event is ${priorityLabel[
-        scenario.priority
-      ].toLowerCase()} priority, so it is filtered out.`
+    if (resolved.fires) {
+      playResolved(resolved)
+      setResult({
+        scenario,
+        decidedContext: mode.label,
+        headline: resolved.critical ? 'Emergency alert' : 'Alert triggered',
+        detail: `${describeChannel(resolved.prefs)} at ${intensityProfile[
+          resolved.prefs.intensity
+        ].label.toLowerCase()} prominence. ${resolved.reason}`,
+        resolved,
+      })
     } else {
-      const intensity = intensityProfile[alerts.intensity].label.toLowerCase()
-      if (music.playing && audioEnabled) music.duck(1300)
-      alertPlayback.preview(alerts)
-      detail = `${describeChannel(alerts)} at ${intensity} intensity.${
-        audioEnabled && music.playing
-          ? ' The demo music briefly lowered so the alert is audible.'
-          : ''
-      }`
+      setResult({
+        scenario,
+        decidedContext: mode.label,
+        headline: 'No alert',
+        detail: resolved.reason,
+        resolved,
+      })
     }
-
-    setResult({
-      scenario,
-      decidedContext: mode.label,
-      notified,
-      headline: notified ? 'Alert triggered' : 'No alert triggered',
-      detail,
-    })
   }
 
   function reset() {
@@ -95,22 +83,22 @@ export function DemoScreen() {
     dispatch({ type: 'RESET_ALL' })
   }
 
+  const resultHaptic =
+    result?.resolved?.fires && result.resolved.prefs.channel !== 'audio'
+
   return (
     <div className="space-y-4">
       <ScreenIntro>
         A controlled walkthrough for indoor testing. You trigger each scenario;
-        the prototype shows the simulated event, the assumed decision, and the
-        resulting alert using your current settings. Nothing here detects the
-        real world.
+        the prototype resolves it through your settings and shows what happens.
+        Nothing here detects the real world.
       </ScreenIntro>
 
-      {/* Status strip: current context + alert style + music */}
+      {/* Status strip */}
       <Card compact className="bg-ink-50">
         <div className="flex items-center justify-between gap-3">
           <div className="text-sm">
-            <p className="font-medium text-ink-800">
-              Context: {mode.label} · {channelLabel(alerts)}
-            </p>
+            <p className="font-medium text-ink-800">Context: {mode.label}</p>
             <p className="mt-0.5 text-ink-500">{describeContextRule(mode)}</p>
           </div>
           <Link
@@ -167,7 +155,11 @@ export function DemoScreen() {
       {result && (
         <Card
           className={cn(
-            result.notified ? 'border-brand-300 bg-brand-50' : 'border-ink-200',
+            result.resolved?.critical
+              ? 'border-alert-400 bg-alert-400/10'
+              : result.resolved?.fires
+                ? 'border-brand-300 bg-brand-50'
+                : 'border-ink-200',
           )}
         >
           <CardHeader
@@ -177,32 +169,29 @@ export function DemoScreen() {
           />
           <dl className="space-y-2 text-sm">
             <Row label="Context" value={result.decidedContext} />
-            <Row
-              label="Detected event"
-              value={`${result.scenario.detectedEvent} (${priorityLabel[
-                result.scenario.priority
-              ].toLowerCase()} priority)`}
-            />
-            <Row
-              label="Decision"
-              value={result.notified ? 'Notify' : 'Do not notify'}
-            />
+            <Row label="Detected event" value={result.scenario.detectedEvent} />
+            {result.resolved && (
+              <Row
+                label="Decision"
+                value={result.resolved.fires ? 'Notify' : 'Do not notify'}
+              />
+            )}
+            {result.resolved?.fires && (
+              <Row label="Feedback" value={channelLabel(result.resolved.prefs)} />
+            )}
           </dl>
           <p className="mt-3 text-sm text-ink-700">{result.detail}</p>
 
-          {result.notified && (
+          {result.resolved?.fires && (
             <div className="mt-4 flex items-center justify-between gap-4">
-              {hapticEnabled && (
+              {resultHaptic && (
                 <HapticVisualizer active={alertPlayback.hapticActive} size="sm" />
               )}
               <Button
                 variant="secondary"
                 size="sm"
                 className="ml-auto"
-                onClick={() => {
-                  if (music.playing && audioEnabled) music.duck(1300)
-                  alertPlayback.preview(alerts)
-                }}
+                onClick={() => result.resolved && playResolved(result.resolved)}
               >
                 <PlayIcon /> Replay alert
               </Button>
@@ -239,21 +228,7 @@ function ScenarioCard({
   onRun: () => void
   active: boolean
 }) {
-  const tone =
-    scenario.outcome === 'alert'
-      ? 'alert'
-      : scenario.outcome === 'context-change'
-        ? 'brand'
-        : 'neutral'
-  // Describes the nature of the scenario. The actual alert decision depends
-  // on the active mode's rules and is shown in the result, not pre-judged here.
-  const outcomeLabel =
-    scenario.outcome === 'alert'
-      ? 'Relevant event'
-      : scenario.outcome === 'context-change'
-        ? 'Mode change'
-        : 'Not relevant'
-
+  const { tone, label } = scenarioBadge(scenario)
   return (
     <Card>
       <div className="flex items-start gap-3">
@@ -268,7 +243,7 @@ function ScenarioCard({
             <h3 className="text-base font-semibold text-ink-900">
               {scenario.title}
             </h3>
-            <Badge tone={tone}>{outcomeLabel}</Badge>
+            <Badge tone={tone}>{label}</Badge>
           </div>
           <p className="mt-1 text-sm text-ink-500">{scenario.situation}</p>
           <Button
@@ -281,6 +256,16 @@ function ScenarioCard({
       </div>
     </Card>
   )
+}
+
+function scenarioBadge(scenario: Scenario): {
+  tone: 'alert' | 'brand' | 'neutral'
+  label: string
+} {
+  if (scenario.kind === 'context-change') return { tone: 'brand', label: 'Mode change' }
+  if (scenario.category === 'emergency') return { tone: 'alert', label: 'Critical' }
+  if (scenario.relevant === false) return { tone: 'neutral', label: 'Not relevant' }
+  return { tone: 'brand', label: 'Routine event' }
 }
 
 function Row({ label, value }: { label: string; value: string }) {

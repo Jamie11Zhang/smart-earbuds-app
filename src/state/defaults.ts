@@ -4,9 +4,10 @@ import type {
   AudioCueId,
   ContextMode,
   ContextModeId,
-  EventPriority,
+  EventCategoryId,
   HapticPattern,
   HapticPatternId,
+  RoutineCategoryId,
   SimulatedEvent,
 } from '../types'
 
@@ -77,29 +78,95 @@ export function getHapticPattern(id: HapticPatternId): HapticPattern {
   return hapticPatterns.find((p) => p.id === id) ?? hapticPatterns[0]
 }
 
-/** Default notification rules for each context mode. */
+/**
+ * Illustrative event categories the user can customise (layer B).
+ * These are EXAMPLE categories for the concept, not a validated taxonomy, and
+ * the prototype never claims to actually detect them. "emergency" is critical
+ * and can never be suppressed by a mode.
+ */
+export interface EventCategory {
+  id: EventCategoryId
+  label: string
+  description: string
+  /** True for the critical category, which bypasses routine suppression. */
+  critical: boolean
+}
+
+export const eventCategories: EventCategory[] = [
+  {
+    id: 'cyclist',
+    label: 'Bicycle bell / cyclist',
+    description:
+      'Cyclist-related sounds such as a bell. A cue that a cyclist is near — not a confirmation of any collision risk.',
+    critical: false,
+  },
+  {
+    id: 'traffic',
+    label: 'Relevant road traffic',
+    description:
+      'Road-traffic sounds assumed relevant to your path, such as a vehicle approaching your crossing.',
+    critical: false,
+  },
+  {
+    id: 'emergency',
+    label: 'Emergency sounds',
+    description:
+      'Sirens and similar urgent sounds. Treated as critical: always alerts, and cannot be silenced by a mode.',
+    critical: true,
+  },
+]
+
+/** Routine categories, narrowed so their ids are RoutineCategoryId. */
+export const routineCategories = eventCategories.filter(
+  (c): c is EventCategory & { id: RoutineCategoryId } => !c.critical,
+)
+
+export function getEventCategory(id: EventCategoryId): EventCategory {
+  return eventCategories.find((c) => c.id === id) ?? eventCategories[0]
+}
+
+/**
+ * Context modes as scenario-based listening profiles (layer C).
+ * The defaults are sensible examples only — NOT validated by user testing.
+ */
 const contextModes: Record<ContextModeId, ContextMode> = {
   walking: {
     id: 'walking',
     label: 'Walking',
-    description: 'Out on foot. Stay aware of your surroundings.',
-    notificationsEnabled: true,
-    minPriority: 'medium',
+    description: 'Out on foot in the city.',
+    purpose:
+      'Stay aware of nearby cyclists and relevant traffic while you walk.',
+    enabledCategories: { cyclist: true, traffic: true },
+    preferredChannel: 'inherit',
+    ducking: 'reduce',
   },
   transit: {
     id: 'transit',
     label: 'Transit',
-    description: 'On a bus, train or tube. Fewer street-level alerts.',
-    notificationsEnabled: true,
-    minPriority: 'high',
+    description: 'On a bus, train or tube.',
+    purpose:
+      'Fewer street-level alerts. Cyclist and traffic cues are muted since you are not on foot.',
+    enabledCategories: { cyclist: false, traffic: false },
+    preferredChannel: 'inherit',
+    ducking: 'reduce',
   },
   stationary: {
     id: 'stationary',
     label: 'Stationary',
-    description: 'Sitting or standing still. Relax with minimal interruptions.',
-    notificationsEnabled: false,
-    minPriority: 'high',
+    description: 'Sitting or standing still.',
+    purpose:
+      'Relax with minimal interruptions. Routine cues are off; only emergencies get through.',
+    enabledCategories: { cyclist: false, traffic: false },
+    preferredChannel: 'inherit',
+    ducking: 'none',
   },
+}
+
+/** Default per-event overrides: all inherit (disabled) to start. */
+const defaultOverrides: Record<EventCategoryId, import('../types').EventOverride> = {
+  cyclist: { enabled: false },
+  traffic: { enabled: false },
+  emergency: { enabled: false },
 }
 
 /** The initial, simulated app state used when the prototype loads. */
@@ -116,6 +183,7 @@ export const defaultAppState: AppState = {
     audioCue: 'chime',
     hapticPattern: 'double',
   },
+  overrides: defaultOverrides,
   activeContext: 'walking',
   contexts: contextModes,
 }
@@ -151,32 +219,31 @@ export const simulatedEvents: SimulatedEvent[] = [
   },
 ]
 
-/** The kind of outcome a scenario step produces. */
-export type ScenarioOutcome = 'alert' | 'ignored' | 'context-change'
+/** The kind of step a scenario performs. */
+export type ScenarioKind = 'event' | 'context-change'
 
 /**
- * The three scripted scenarios for a controlled, indoor evaluation.
- * Each is manually triggered. The "assumed decision" copy is written so it is
- * clearly a scripted assumption, never a claim of real-world detection.
+ * Scripted scenarios for a controlled, indoor evaluation. Each is manually
+ * triggered. Event scenarios run through the shared resolution hierarchy, so
+ * what the user configures genuinely changes the outcome. The copy is written
+ * as a scripted assumption — never a claim of real-world detection.
  */
 export interface Scenario {
-  id: 'cyclist' | 'traffic' | 'transit'
-  letter: 'A' | 'B' | 'C'
+  id: 'cyclist' | 'traffic' | 'transit' | 'emergency'
+  letter: 'A' | 'B' | 'C' | 'D'
   title: string
   /** The simulated situation the facilitator reads out / the user imagines. */
   situation: string
   /** What the (simulated) system "detects". */
   detectedEvent: string
-  /** The outcome kind, which drives what the prototype does. */
-  outcome: ScenarioOutcome
+  kind: ScenarioKind
+  /** For an event scenario, which category it belongs to. */
+  category?: EventCategoryId
   /**
-   * Whether the event is assumed relevant to the user's path. Scenario B is
-   * not relevant, so it never alerts regardless of mode. Relevant events are
-   * then gated by the active mode's notification rules (on/off + priority).
+   * For a traffic-style scenario, whether it is assumed relevant to the path.
+   * An irrelevant routine event never alerts, independent of settings.
    */
-  relevant: boolean
-  /** Event priority, compared against the active mode's minimum threshold. */
-  priority: EventPriority
+  relevant?: boolean
   /** For a context-change scenario, the mode it switches to. */
   switchesTo?: ContextModeId
 }
@@ -187,11 +254,11 @@ export const scenarios: Scenario[] = [
     letter: 'A',
     title: 'Approaching cyclist',
     situation:
-      'You are walking and listening to music. A cyclist approaches from behind.',
-    detectedEvent: 'Approaching cyclist',
-    outcome: 'alert',
+      'You are walking and listening to music. A cyclist rings a bell behind you.',
+    detectedEvent: 'Bicycle bell / cyclist',
+    kind: 'event',
+    category: 'cyclist',
     relevant: true,
-    priority: 'high',
   },
   {
     id: 'traffic',
@@ -199,10 +266,10 @@ export const scenarios: Scenario[] = [
     title: 'Adjacent road traffic',
     situation:
       'Vehicles pass on a nearby road, but they are not on your walking path.',
-    detectedEvent: 'Passing traffic',
-    outcome: 'ignored',
+    detectedEvent: 'Relevant road traffic',
+    kind: 'event',
+    category: 'traffic',
     relevant: false,
-    priority: 'medium',
   },
   {
     id: 'transit',
@@ -210,9 +277,18 @@ export const scenarios: Scenario[] = [
     title: 'Entering public transport',
     situation: 'You board a bus or train. Your context changes.',
     detectedEvent: 'Context change: Walking → Transit',
-    outcome: 'context-change',
-    relevant: true,
-    priority: 'low',
+    kind: 'context-change',
     switchesTo: 'transit',
+  },
+  {
+    id: 'emergency',
+    letter: 'D',
+    title: 'Emergency sound',
+    situation:
+      'A siren sounds nearby. This is a critical category that is never suppressed.',
+    detectedEvent: 'Emergency sounds',
+    kind: 'event',
+    category: 'emergency',
+    relevant: true,
   },
 ]

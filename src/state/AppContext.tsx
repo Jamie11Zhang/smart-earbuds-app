@@ -12,22 +12,36 @@ import type {
   AppState,
   AudioCueId,
   ContextModeId,
-  EventPriority,
+  DuckingBehaviour,
+  EventCategoryId,
+  EventOverride,
   HapticPatternId,
+  InheritableChannel,
+  RoutineCategoryId,
 } from '../types'
 import { defaultAppState } from './defaults'
 
 /** Actions that can update the shared prototype state. */
 type Action =
   | { type: 'TOGGLE_CONNECTION' }
+  // Layer A — default preference
   | { type: 'SET_ALERT_CHANNEL'; channel: AlertChannel }
   | { type: 'SET_ALERT_INTENSITY'; intensity: AlertIntensity }
   | { type: 'SET_VOLUME'; volume: number }
   | { type: 'SET_AUDIO_CUE'; cue: AudioCueId }
   | { type: 'SET_HAPTIC_PATTERN'; pattern: HapticPatternId }
+  // Layer B — per-event overrides
+  | { type: 'SET_OVERRIDE'; category: EventCategoryId; patch: Partial<EventOverride> }
+  | { type: 'RESET_OVERRIDE'; category: EventCategoryId }
+  // Layer C — context modes
   | { type: 'SET_ACTIVE_CONTEXT'; context: ContextModeId }
-  | { type: 'TOGGLE_CONTEXT_NOTIFICATIONS'; context: ContextModeId }
-  | { type: 'SET_CONTEXT_MIN_PRIORITY'; context: ContextModeId; priority: EventPriority }
+  | {
+      type: 'TOGGLE_MODE_CATEGORY'
+      context: ContextModeId
+      category: RoutineCategoryId
+    }
+  | { type: 'SET_MODE_CHANNEL'; context: ContextModeId; channel: InheritableChannel }
+  | { type: 'SET_MODE_DUCKING'; context: ContextModeId; ducking: DuckingBehaviour }
   | { type: 'RESET_ALL' }
 
 function reducer(state: AppState, action: Action): AppState {
@@ -53,13 +67,29 @@ function reducer(state: AppState, action: Action): AppState {
         ...state,
         alerts: { ...state.alerts, hapticPattern: action.pattern },
       }
+    case 'SET_OVERRIDE':
+      return {
+        ...state,
+        overrides: {
+          ...state.overrides,
+          [action.category]: {
+            ...state.overrides[action.category],
+            ...action.patch,
+          },
+        },
+      }
+    case 'RESET_OVERRIDE':
+      // Return a category to "inherit" (disabled, no custom fields).
+      return {
+        ...state,
+        overrides: {
+          ...state.overrides,
+          [action.category]: { enabled: false },
+        },
+      }
     case 'SET_ACTIVE_CONTEXT':
       return { ...state, activeContext: action.context }
-    case 'RESET_ALL':
-      // Restore every preference to its default. Used by the reset control
-      // so a facilitator can return to a known baseline between participants.
-      return defaultAppState
-    case 'TOGGLE_CONTEXT_NOTIFICATIONS': {
+    case 'TOGGLE_MODE_CATEGORY': {
       const ctx = state.contexts[action.context]
       return {
         ...state,
@@ -67,21 +97,38 @@ function reducer(state: AppState, action: Action): AppState {
           ...state.contexts,
           [action.context]: {
             ...ctx,
-            notificationsEnabled: !ctx.notificationsEnabled,
+            enabledCategories: {
+              ...ctx.enabledCategories,
+              [action.category]: !ctx.enabledCategories[action.category],
+            },
           },
         },
       }
     }
-    case 'SET_CONTEXT_MIN_PRIORITY': {
+    case 'SET_MODE_CHANNEL': {
       const ctx = state.contexts[action.context]
       return {
         ...state,
         contexts: {
           ...state.contexts,
-          [action.context]: { ...ctx, minPriority: action.priority },
+          [action.context]: { ...ctx, preferredChannel: action.channel },
         },
       }
     }
+    case 'SET_MODE_DUCKING': {
+      const ctx = state.contexts[action.context]
+      return {
+        ...state,
+        contexts: {
+          ...state.contexts,
+          [action.context]: { ...ctx, ducking: action.ducking },
+        },
+      }
+    }
+    case 'RESET_ALL':
+      // Restore every preference to its default. Used by the reset control
+      // so a facilitator can return to a known baseline between participants.
+      return defaultAppState
     default:
       return state
   }
@@ -110,6 +157,7 @@ function loadInitialState(): AppState {
       ...parsed,
       earbuds: { ...defaultAppState.earbuds, ...parsed.earbuds },
       alerts: { ...defaultAppState.alerts, ...parsed.alerts },
+      overrides: { ...defaultAppState.overrides, ...parsed.overrides },
       contexts: { ...defaultAppState.contexts, ...parsed.contexts },
     }
   } catch {

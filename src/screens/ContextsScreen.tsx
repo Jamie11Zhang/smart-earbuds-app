@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppContext'
-import { priorityLabel } from '../lib/priority'
-import { channelLabel, describeContextRule } from '../lib/describe'
-import type { ContextMode, ContextModeId, EventPriority } from '../types'
+import { routineCategories } from '../state/defaults'
+import { inheritableChannelLabel } from '../lib/describe'
+import type {
+  ContextMode,
+  ContextModeId,
+  DuckingBehaviour,
+  InheritableChannel,
+} from '../types'
 import {
   Badge,
   Button,
@@ -17,25 +21,31 @@ import { cn } from '../lib/cn'
 import { ScreenIntro } from './ScreenIntro'
 
 const modeOrder: ContextModeId[] = ['walking', 'transit', 'stationary']
-const priorityOptions: { value: EventPriority; label: string }[] = [
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
+
+const channelOptions: { value: InheritableChannel; label: string }[] = [
+  { value: 'inherit', label: 'Default' },
+  { value: 'audio', label: 'Audio' },
+  { value: 'haptic', label: 'Haptic' },
+  { value: 'combined', label: 'Both' },
+]
+
+const duckingOptions: { value: DuckingBehaviour; label: string }[] = [
+  { value: 'none', label: 'No change' },
+  { value: 'reduce', label: 'Lower' },
+  { value: 'pause', label: 'Pause' },
 ]
 
 export function ContextsScreen() {
   const { state, dispatch } = useAppState()
-  const { activeContext, contexts, alerts } = state
+  const { activeContext, contexts } = state
 
   return (
     <div className="space-y-4">
       <ScreenIntro>
-        Each mode carries its own notification rules. You set <em>how</em> alerts
-        feel on the{' '}
-        <Link to="/alerts" className="font-medium text-brand-600 underline">
-          Alerts
-        </Link>{' '}
-        screen; here you choose <em>when</em> each mode interrupts you.
+        Listening profiles for different situations. Each profile decides which
+        routine cues play, how they feel, and what happens to your audio.
+        Emergencies always get through. These example defaults are not validated
+        by user testing.
       </ScreenIntro>
 
       {/* Manual mode switch */}
@@ -55,26 +65,13 @@ export function ContextsScreen() {
           onChange={(context) => dispatch({ type: 'SET_ACTIVE_CONTEXT', context })}
         />
         <p className="mt-3 text-sm text-ink-500">
-          {contexts[activeContext].description}
+          {contexts[activeContext].purpose}
         </p>
-        <div className="mt-2">
-          <Badge tone="brand">Alert style: {channelLabel(alerts)}</Badge>
-        </div>
       </Card>
 
-      {/* Per-mode editable rules */}
+      {/* Per-mode editable profiles */}
       {modeOrder.map((id) => (
-        <ModeCard
-          key={id}
-          mode={contexts[id]}
-          active={id === activeContext}
-          onToggleNotifications={() =>
-            dispatch({ type: 'TOGGLE_CONTEXT_NOTIFICATIONS', context: id })
-          }
-          onSetMinPriority={(priority) =>
-            dispatch({ type: 'SET_CONTEXT_MIN_PRIORITY', context: id, priority })
-          }
-        />
+        <ModeCard key={id} mode={contexts[id]} active={id === activeContext} />
       ))}
 
       {/* Labelled simulated auto-switch demo */}
@@ -83,54 +80,90 @@ export function ContextsScreen() {
   )
 }
 
-function ModeCard({
-  mode,
-  active,
-  onToggleNotifications,
-  onSetMinPriority,
-}: {
-  mode: ContextMode
-  active: boolean
-  onToggleNotifications: () => void
-  onSetMinPriority: (priority: EventPriority) => void
-}) {
+function ModeCard({ mode, active }: { mode: ContextMode; active: boolean }) {
+  const { dispatch } = useAppState()
+
   return (
     <Card className={cn(active && 'border-brand-300 ring-1 ring-brand-200')}>
       <CardHeader
         title={mode.label}
-        subtitle={mode.description}
+        subtitle={mode.purpose}
         action={active ? <Badge tone="success">Active</Badge> : undefined}
       />
 
-      <div className="flex items-center justify-between border-t border-ink-100 pt-3">
-        <div>
-          <p className="text-sm font-medium text-ink-800">Notifications</p>
-          <p className="text-xs text-ink-500">{describeContextRule(mode)}</p>
+      {/* Routine categories */}
+      <div className="border-t border-ink-100 pt-3">
+        <p className="mb-1 text-sm font-medium text-ink-800">Routine cues</p>
+        <p className="mb-2 text-xs text-ink-500">
+          Which categories alert in this mode.
+        </p>
+        <div className="space-y-2">
+          {routineCategories.map((cat) => (
+            <div
+              key={cat.id}
+              className="flex items-center justify-between gap-3"
+            >
+              <span className="text-sm text-ink-700">{cat.label}</span>
+              <Toggle
+                checked={mode.enabledCategories[cat.id] === true}
+                onChange={() =>
+                  dispatch({
+                    type: 'TOGGLE_MODE_CATEGORY',
+                    context: mode.id,
+                    category: cat.id,
+                  })
+                }
+                label={`${cat.label} in ${mode.label} mode`}
+              />
+            </div>
+          ))}
+          {/* Emergency row — always on, not toggleable */}
+          <div className="flex items-center justify-between gap-3 opacity-80">
+            <span className="text-sm text-ink-700">Emergency sounds</span>
+            <Badge tone="alert">Always on</Badge>
+          </div>
         </div>
-        <Toggle
-          checked={mode.notificationsEnabled}
-          onChange={onToggleNotifications}
-          label={`Notifications in ${mode.label} mode`}
+      </div>
+
+      {/* Preferred modality */}
+      <div className="mt-4">
+        <p className="mb-2 text-sm font-medium text-ink-800">
+          Preferred feedback{' '}
+          <span className="font-normal text-ink-500">
+            ({inheritableChannelLabel(mode.preferredChannel)})
+          </span>
+        </p>
+        <SegmentedControl
+          ariaLabel={`Preferred feedback in ${mode.label} mode`}
+          options={channelOptions}
+          value={mode.preferredChannel}
+          onChange={(channel) =>
+            dispatch({ type: 'SET_MODE_CHANNEL', context: mode.id, channel })
+          }
         />
       </div>
 
-      {mode.notificationsEnabled && (
-        <div className="mt-4">
-          <p className="mb-2 text-sm font-medium text-ink-800">
-            Only alert at or above
-          </p>
-          <SegmentedControl
-            ariaLabel={`Minimum alert priority in ${mode.label} mode`}
-            options={priorityOptions}
-            value={mode.minPriority}
-            onChange={onSetMinPriority}
-          />
-          <p className="mt-2 text-xs text-ink-500">
-            Lower-priority events are kept silent in {mode.label} mode.
-            Currently: {priorityLabel[mode.minPriority]} and above.
-          </p>
-        </div>
-      )}
+      {/* Audio ducking */}
+      <div className="mt-4">
+        <p className="mb-2 text-sm font-medium text-ink-800">
+          Your audio when an alert fires
+        </p>
+        <SegmentedControl
+          ariaLabel={`Audio ducking in ${mode.label} mode`}
+          options={duckingOptions}
+          value={mode.ducking}
+          onChange={(ducking) =>
+            dispatch({ type: 'SET_MODE_DUCKING', context: mode.id, ducking })
+          }
+        />
+        <p className="mt-2 text-xs text-ink-500">
+          {mode.ducking === 'none' && 'Your music keeps playing at full volume.'}
+          {mode.ducking === 'reduce' &&
+            'Your music briefly lowers so the alert is clear.'}
+          {mode.ducking === 'pause' &&
+            'Your music briefly pauses for the alert.'}
+        </p>
+      </div>
     </Card>
   )
 }

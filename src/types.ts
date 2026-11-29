@@ -57,7 +57,10 @@ export interface EarbudStatus {
   deviceName: string
 }
 
-/** User-tunable alert preferences. */
+/**
+ * The DEFAULT alert preference (layer A). Acts as the fallback for any event
+ * without a more specific override. Volume is shared across the prototype.
+ */
 export interface AlertPreferences {
   channel: AlertChannel
   intensity: AlertIntensity
@@ -69,17 +72,55 @@ export interface AlertPreferences {
   hapticPattern: HapticPatternId
 }
 
-/** A single context mode and its notification rules. */
+/**
+ * Illustrative routine event categories the user can customise. These are
+ * example categories for the concept, not a validated taxonomy, and the app
+ * never claims to truly detect them. "emergency" is handled as a critical
+ * category (see the resolution hierarchy) and is intentionally listed here so
+ * its modality can be tuned, but it can never be suppressed.
+ */
+export type EventCategoryId = 'cyclist' | 'traffic' | 'emergency'
+
+/** How the active mode changes the user's own audio when an alert fires. */
+export type DuckingBehaviour = 'none' | 'reduce' | 'pause'
+
+/** When a mode defers to the default modality rather than forcing one. */
+export type InheritableChannel = AlertChannel | 'inherit'
+
+/**
+ * Per-event override (layer B). When `enabled` is false the event inherits
+ * from the mode / default. Individual fields are optional so a user can
+ * override only the modality, say, and inherit the cue.
+ */
+export interface EventOverride {
+  enabled: boolean
+  channel?: AlertChannel
+  audioCue?: AudioCueId
+  hapticPattern?: HapticPatternId
+  intensity?: AlertIntensity
+}
+
+/**
+ * A context mode as a scenario-based listening profile (layer C). Replaces the
+ * old abstract minimum-priority rule with meaningful, category-based controls.
+ */
 export interface ContextMode {
   id: ContextModeId
   label: string
   /** Short description of when this mode applies. */
   description: string
-  /** Whether notifications are enabled at all in this mode. */
-  notificationsEnabled: boolean
-  /** Only notify for events at or above this priority in this mode. */
-  minPriority: EventPriority
+  /** Explains the listening profile's intent to the user. */
+  purpose: string
+  /** Which routine categories are allowed to alert in this mode. */
+  enabledCategories: Record<RoutineCategoryId, boolean>
+  /** Preferred modality for this mode, or 'inherit' to use the default. */
+  preferredChannel: InheritableChannel
+  /** What happens to the user's own audio when an alert fires in this mode. */
+  ducking: DuckingBehaviour
 }
+
+/** Routine (non-critical) categories — the ones a mode can enable/disable. */
+export type RoutineCategoryId = Exclude<EventCategoryId, 'emergency'>
 
 /** Priority of a simulated environmental event. */
 export type EventPriority = 'low' | 'medium' | 'high'
@@ -95,7 +136,11 @@ export interface SimulatedEvent {
 /** The complete app state shared across screens. */
 export interface AppState {
   earbuds: EarbudStatus
+  /** Layer A — the default feedback preference (fallback for all events). */
   alerts: AlertPreferences
+  /** Layer B — optional per-event-category overrides. */
+  overrides: Record<EventCategoryId, EventOverride>
   activeContext: ContextModeId
+  /** Layer C — scenario-based listening profiles. */
   contexts: Record<ContextModeId, ContextMode>
 }

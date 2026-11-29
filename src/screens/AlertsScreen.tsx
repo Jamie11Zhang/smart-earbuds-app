@@ -1,8 +1,23 @@
+import { useState } from 'react'
 import { useAppState } from '../state/AppContext'
-import { audioCues, hapticPatterns } from '../state/defaults'
+import {
+  audioCues,
+  eventCategories,
+  hapticPatterns,
+} from '../state/defaults'
 import { intensityOrder, intensityProfile } from '../lib/intensity'
+import { channelLabel } from '../lib/describe'
+import { overrideIsActive } from '../lib/resolveAlert'
 import { useAlertPlayback } from '../lib/useAlertPlayback'
-import type { AlertChannel, AlertPreferences } from '../types'
+import type {
+  AlertChannel,
+  AlertIntensity,
+  AlertPreferences,
+  AudioCueId,
+  EventCategoryId,
+  EventOverride,
+  HapticPatternId,
+} from '../types'
 import {
   Badge,
   Button,
@@ -12,7 +27,7 @@ import {
   SimulatedLabel,
   Slider,
 } from '../components/ui'
-import { CheckIcon, PlayIcon, SpeakerIcon, WaveIcon } from '../components/ui/Icon'
+import { CheckIcon, PlayIcon } from '../components/ui/Icon'
 import { HapticVisualizer } from '../components/HapticVisualizer'
 import { cn } from '../lib/cn'
 import { ScreenIntro } from './ScreenIntro'
@@ -25,175 +40,341 @@ const channelOptions: { value: AlertChannel; label: string }[] = [
 
 export function AlertsScreen() {
   const { state, dispatch } = useAppState()
-  const { alerts } = state
-  const { preview, hapticActive, isPlaying, vibrationSupported } = useAlertPlayback()
-
-  const audioEnabled = alerts.channel === 'audio' || alerts.channel === 'combined'
-  const hapticEnabled = alerts.channel === 'haptic' || alerts.channel === 'combined'
+  const { alerts, overrides } = state
+  const playback = useAlertPlayback()
 
   return (
     <div className="space-y-4">
       <ScreenIntro>
-        Choose how your earbuds notify you about relevant events, so alerts stay
-        useful without unnecessarily interrupting what you're listening to.
+        Set a default that applies to every alert, then optionally customise
+        specific event types. More specific settings win — see “How settings
+        combine” at the bottom.
       </ScreenIntro>
 
-      {/* 1. Alert modality */}
+      {/* A. DEFAULT PREFERENCE */}
       <Card>
         <CardHeader
-          title="Alert modality"
-          subtitle="How an alert reaches you."
+          title="Default feedback"
+          subtitle="The fallback for any event you haven't customised."
+          action={<Badge tone="brand">{channelLabel(alerts)}</Badge>}
         />
-        <SegmentedControl
-          ariaLabel="Alert modality"
-          options={channelOptions}
-          value={alerts.channel}
-          onChange={(channel) => dispatch({ type: 'SET_ALERT_CHANNEL', channel })}
-        />
-        <p className="mt-3 text-sm text-ink-500">
-          {alerts.channel === 'audio' &&
-            'A sound plays in your earbuds. No vibration.'}
-          {alerts.channel === 'haptic' &&
-            'A vibration only. Nothing plays over your audio.'}
-          {alerts.channel === 'combined' &&
-            'A sound and a vibration together, for the clearest signal.'}
-        </p>
-      </Card>
-
-      {/* 2. Audio cue preview */}
-      <Card aria-disabled={!audioEnabled} className={cn(!audioEnabled && 'opacity-50')}>
-        <CardHeader
-          title="Audio cue"
-          subtitle="Pick a simple, distinct notification sound."
-          action={
-            <Badge tone="brand">
-              <SpeakerIcon /> Audio
-            </Badge>
+        <AlertEditor
+          value={alerts}
+          onChannel={(channel) => dispatch({ type: 'SET_ALERT_CHANNEL', channel })}
+          onCue={(cue) => dispatch({ type: 'SET_AUDIO_CUE', cue })}
+          onPattern={(pattern) =>
+            dispatch({ type: 'SET_HAPTIC_PATTERN', pattern })
           }
-        />
-        <div className="space-y-2">
-          {audioCues.map((cue) => {
-            const selected = alerts.audioCue === cue.id
-            return (
-              <SelectableRow
-                key={cue.id}
-                selected={selected}
-                disabled={!audioEnabled}
-                title={cue.label}
-                description={cue.description}
-                onSelect={() => dispatch({ type: 'SET_AUDIO_CUE', cue: cue.id })}
-                onPreview={() =>
-                  preview({ ...alerts, audioCue: cue.id }, 'audio')
-                }
-                previewLabel={`Preview ${cue.label} sound`}
-              />
-            )
-          })}
-        </div>
-      </Card>
-
-      {/* 3. Haptic patterns */}
-      <Card aria-disabled={!hapticEnabled} className={cn(!hapticEnabled && 'opacity-50')}>
-        <CardHeader
-          title="Haptic pattern"
-          subtitle="Pick how a vibration feels."
-          action={
-            <Badge tone="brand">
-              <WaveIcon /> Haptic
-            </Badge>
-          }
-        />
-        <p className="mb-3 text-xs text-ink-500">
-          Previews are shown as an on-screen animation (and your phone may buzz).
-          This stands in for the earbud haptic — the earbuds are not producing it.
-        </p>
-        <div className="space-y-2">
-          {hapticPatterns.map((pat) => {
-            const selected = alerts.hapticPattern === pat.id
-            return (
-              <SelectableRow
-                key={pat.id}
-                selected={selected}
-                disabled={!hapticEnabled}
-                title={pat.label}
-                description={pat.description}
-                onSelect={() =>
-                  dispatch({ type: 'SET_HAPTIC_PATTERN', pattern: pat.id })
-                }
-                onPreview={() =>
-                  preview({ ...alerts, hapticPattern: pat.id }, 'haptic')
-                }
-                previewLabel={`Preview ${pat.label} vibration`}
-              />
-            )
-          })}
-        </div>
-        {!vibrationSupported && (
-          <p className="mt-3 text-xs text-ink-400">
-            Your device doesn't expose a vibration API, so haptics show as the
-            animation only.
-          </p>
-        )}
-      </Card>
-
-      {/* 4. Intensity */}
-      <Card>
-        <CardHeader
-          title="Intensity"
-          subtitle="From subtle to prominent feedback."
-        />
-        <SegmentedControl
-          ariaLabel="Alert intensity"
-          options={intensityOrder.map((id) => ({
-            value: id,
-            label: intensityProfile[id].label,
-          }))}
-          value={alerts.intensity}
-          onChange={(intensity) =>
+          onIntensity={(intensity) =>
             dispatch({ type: 'SET_ALERT_INTENSITY', intensity })
           }
+          onPreview={(channel) => playback.preview(alerts, channel)}
+          hapticActive={playback.hapticActive}
+          vibrationSupported={playback.vibrationSupported}
         />
-        {audioEnabled && (
-          <div className="mt-4">
-            <Slider
-              label="Audio volume"
-              valueLabel={`${alerts.volume}%`}
-              value={alerts.volume}
-              onChange={(volume) => dispatch({ type: 'SET_VOLUME', volume })}
-            />
-          </div>
-        )}
+        <div className="mt-4">
+          <Slider
+            label="Audio volume"
+            valueLabel={`${alerts.volume}%`}
+            value={alerts.volume}
+            onChange={(volume) => dispatch({ type: 'SET_VOLUME', volume })}
+          />
+        </div>
       </Card>
 
-      {/* 5. Live preview */}
-      <LivePreview
-        alerts={alerts}
-        hapticActive={hapticActive}
-        hapticEnabled={hapticEnabled}
-        isPlaying={isPlaying}
-        onPreview={() => preview(alerts)}
-      />
+      {/* B. EVENT-SPECIFIC OVERRIDES */}
+      <div>
+        <h2 className="mb-2 px-1 text-sm font-semibold text-ink-700">
+          Event-specific feedback
+        </h2>
+        <p className="mb-3 px-1 text-xs text-ink-500">
+          Optional. Leave any category on “Use default” to keep things simple.
+        </p>
+        <div className="space-y-3">
+          {eventCategories.map((cat) => (
+            <EventOverrideCard
+              key={cat.id}
+              categoryId={cat.id}
+              label={cat.label}
+              description={cat.description}
+              critical={cat.critical}
+              override={overrides[cat.id]}
+              fallback={alerts}
+              playback={playback}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* D. HIERARCHY EXPLAINER */}
+      <HierarchyNote />
     </div>
   )
 }
 
-/** A selectable option row with its own inline preview button. */
-function SelectableRow({
+/* ------------------------------------------------------------------ */
+/* Reusable editor used by both the default section and each override  */
+/* ------------------------------------------------------------------ */
+
+type Playback = ReturnType<typeof useAlertPlayback>
+
+function AlertEditor({
+  value,
+  onChannel,
+  onCue,
+  onPattern,
+  onIntensity,
+  onPreview,
+  hapticActive,
+  vibrationSupported,
+}: {
+  value: AlertPreferences
+  onChannel: (c: AlertChannel) => void
+  onCue: (c: AudioCueId) => void
+  onPattern: (p: HapticPatternId) => void
+  onIntensity: (i: AlertIntensity) => void
+  onPreview: (channel?: AlertChannel) => void
+  hapticActive: boolean
+  vibrationSupported: boolean
+}) {
+  const audioEnabled = value.channel === 'audio' || value.channel === 'combined'
+  const hapticEnabled = value.channel === 'haptic' || value.channel === 'combined'
+
+  return (
+    <div className="space-y-4">
+      {/* Modality */}
+      <div>
+        <Label>Modality</Label>
+        <SegmentedControl
+          ariaLabel="Feedback modality"
+          options={channelOptions}
+          value={value.channel}
+          onChange={onChannel}
+        />
+      </div>
+
+      {/* Audio cue (only when audio is part of the modality) */}
+      {audioEnabled && (
+        <div>
+          <Label>Audio cue</Label>
+          <div className="space-y-2">
+            {audioCues.map((cue) => (
+              <OptionRow
+                key={cue.id}
+                selected={value.audioCue === cue.id}
+                title={cue.label}
+                description={cue.description}
+                onSelect={() => onCue(cue.id)}
+                onPreview={() => onPreview('audio')}
+                previewLabel={`Preview ${cue.label} sound`}
+                beforePreview={() => onCue(cue.id)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Haptic pattern (only when haptic is part of the modality) */}
+      {hapticEnabled && (
+        <div>
+          <Label>Haptic pattern</Label>
+          <p className="mb-2 text-xs text-ink-500">
+            Shown on screen (and your phone may buzz). This stands in for the
+            earbud haptic — the earbuds don't produce it.
+          </p>
+          <div className="space-y-2">
+            {hapticPatterns.map((pat) => (
+              <OptionRow
+                key={pat.id}
+                selected={value.hapticPattern === pat.id}
+                title={pat.label}
+                description={pat.description}
+                onSelect={() => onPattern(pat.id)}
+                onPreview={() => onPreview('haptic')}
+                previewLabel={`Preview ${pat.label} vibration`}
+                beforePreview={() => onPattern(pat.id)}
+              />
+            ))}
+          </div>
+          {!vibrationSupported && (
+            <p className="mt-2 text-xs text-ink-400">
+              This device has no vibration API, so haptics show as the animation
+              only.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Prominence */}
+      <div>
+        <Label>Prominence</Label>
+        <SegmentedControl
+          ariaLabel="Feedback prominence"
+          options={intensityOrder.map((id) => ({
+            value: id,
+            label: intensityProfile[id].label,
+          }))}
+          value={value.intensity}
+          onChange={onIntensity}
+        />
+      </div>
+
+      {/* Combined preview */}
+      <div className="flex items-center justify-between gap-4 rounded-card bg-ink-50 p-3">
+        <div className="flex items-center gap-3">
+          {hapticEnabled && <HapticVisualizer active={hapticActive} size="sm" />}
+          <SimulatedLabel />
+        </div>
+        <Button size="sm" onClick={() => onPreview()} aria-label="Preview this feedback">
+          <PlayIcon /> Preview
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Event override card — collapsed to "Use default" until customised   */
+/* ------------------------------------------------------------------ */
+
+function EventOverrideCard({
+  categoryId,
+  label,
+  description,
+  critical,
+  override,
+  fallback,
+  playback,
+}: {
+  categoryId: EventCategoryId
+  label: string
+  description: string
+  critical: boolean
+  override: EventOverride
+  fallback: AlertPreferences
+  playback: Playback
+}) {
+  const { dispatch } = useAppState()
+  const [expanded, setExpanded] = useState(overrideIsActive(override))
+  const active = overrideIsActive(override)
+
+  // The effective preferences shown in the editor: override fields over default.
+  const effective: AlertPreferences = {
+    channel: override.channel ?? fallback.channel,
+    intensity: override.intensity ?? fallback.intensity,
+    volume: fallback.volume,
+    audioCue: override.audioCue ?? fallback.audioCue,
+    hapticPattern: override.hapticPattern ?? fallback.hapticPattern,
+  }
+
+  function enableCustom() {
+    // Seed the override from the current default so toggling is non-destructive.
+    dispatch({
+      type: 'SET_OVERRIDE',
+      category: categoryId,
+      patch: {
+        enabled: true,
+        channel: fallback.channel,
+        audioCue: fallback.audioCue,
+        hapticPattern: fallback.hapticPattern,
+        intensity: fallback.intensity,
+      },
+    })
+    setExpanded(true)
+  }
+
+  function useDefault() {
+    dispatch({ type: 'RESET_OVERRIDE', category: categoryId })
+    setExpanded(false)
+  }
+
+  return (
+    <Card>
+      <CardHeader
+        title={label}
+        subtitle={description}
+        action={
+          critical ? (
+            <Badge tone="alert">Critical</Badge>
+          ) : active ? (
+            <Badge tone="brand">Custom</Badge>
+          ) : (
+            <Badge tone="neutral">Default</Badge>
+          )
+        }
+      />
+
+      {critical && (
+        <p className="mb-3 rounded-card bg-alert-400/10 px-3 py-2 text-xs text-alert-600">
+          Emergencies always alert and are never silenced by a context mode. You
+          can still choose how they feel.
+        </p>
+      )}
+
+      {!active && !expanded ? (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-ink-500">
+            Using your default ({channelLabel(fallback)}).
+          </p>
+          <Button variant="secondary" size="sm" onClick={enableCustom}>
+            Customise
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <AlertEditor
+            value={effective}
+            onChannel={(channel) =>
+              dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, channel } })
+            }
+            onCue={(audioCue) =>
+              dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, audioCue } })
+            }
+            onPattern={(hapticPattern) =>
+              dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, hapticPattern } })
+            }
+            onIntensity={(intensity) =>
+              dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, intensity } })
+            }
+            onPreview={(channel) => playback.preview(effective, channel)}
+            hapticActive={playback.hapticActive}
+            vibrationSupported={playback.vibrationSupported}
+          />
+          <Button variant="ghost" size="sm" onClick={useDefault}>
+            Reset to default
+          </Button>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Small building blocks                                               */
+/* ------------------------------------------------------------------ */
+
+function Label({ children }: { children: string }) {
+  return (
+    <p className="mb-2 text-sm font-medium text-ink-700">{children}</p>
+  )
+}
+
+function OptionRow({
   selected,
-  disabled,
   title,
   description,
   onSelect,
   onPreview,
   previewLabel,
+  beforePreview,
 }: {
   selected: boolean
-  disabled?: boolean
   title: string
   description: string
   onSelect: () => void
   onPreview: () => void
   previewLabel: string
+  beforePreview?: () => void
 }) {
   return (
     <div
@@ -204,15 +385,14 @@ function SelectableRow({
     >
       <button
         type="button"
-        disabled={disabled}
         onClick={onSelect}
         aria-pressed={selected}
-        className="flex flex-1 items-center gap-3 text-left disabled:cursor-not-allowed"
+        className="flex min-h-[44px] flex-1 items-center gap-3 text-left"
       >
         <span
           aria-hidden
           className={cn(
-            'flex h-6 w-6 items-center justify-center rounded-pill border',
+            'flex h-6 w-6 shrink-0 items-center justify-center rounded-pill border',
             selected
               ? 'border-brand-500 bg-brand-500 text-white'
               : 'border-ink-300 text-transparent',
@@ -228,8 +408,10 @@ function SelectableRow({
       <Button
         variant="secondary"
         size="sm"
-        disabled={disabled}
-        onClick={onPreview}
+        onClick={() => {
+          beforePreview?.()
+          onPreview()
+        }}
         aria-label={previewLabel}
       >
         <PlayIcon /> Preview
@@ -238,57 +420,25 @@ function SelectableRow({
   )
 }
 
-/** The combined "how it would behave" preview. */
-function LivePreview({
-  alerts,
-  hapticActive,
-  hapticEnabled,
-  isPlaying,
-  onPreview,
-}: {
-  alerts: AlertPreferences
-  hapticActive: boolean
-  hapticEnabled: boolean
-  isPlaying: boolean
-  onPreview: () => void
-}) {
-  const summary = describe(alerts)
+function HierarchyNote() {
   return (
-    <Card className="border-brand-200 bg-gradient-to-b from-brand-50 to-white">
-      <CardHeader
-        title="Live preview"
-        subtitle="How this combination would behave."
-        action={<SimulatedLabel />}
-      />
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex-1">
-          <p className="text-sm text-ink-700">{summary}</p>
-        </div>
-        {hapticEnabled && <HapticVisualizer active={hapticActive} />}
-      </div>
-      <Button
-        className="mt-4 w-full"
-        size="lg"
-        onClick={onPreview}
-        aria-label="Play a preview of the current alert settings"
-      >
-        <PlayIcon />
-        {isPlaying ? 'Playing…' : 'Preview this alert'}
-      </Button>
+    <Card className="border-dashed border-ink-300 bg-ink-50">
+      <CardHeader title="How settings combine" action={<SimulatedLabel text="Prototype logic" />} />
+      <ol className="space-y-2 text-sm text-ink-600">
+        {[
+          ['Emergencies', 'always alert — never silenced by a mode.'],
+          ['Event-specific', 'a customised category wins over the mode and default.'],
+          ['Context mode', 'decides which routine cues play and the audio ducking.'],
+          ['Default', 'the fallback for anything not customised.'],
+        ].map(([k, v], i) => (
+          <li key={k} className="flex gap-2">
+            <span className="font-semibold text-ink-900">{i + 1}.</span>
+            <span>
+              <span className="font-medium text-ink-800">{k}</span> — {v}
+            </span>
+          </li>
+        ))}
+      </ol>
     </Card>
   )
-}
-
-function describe(alerts: AlertPreferences): string {
-  const cue = audioCues.find((c) => c.id === alerts.audioCue)?.label ?? ''
-  const pat = hapticPatterns.find((p) => p.id === alerts.hapticPattern)?.label ?? ''
-  const intensity = intensityProfile[alerts.intensity].label.toLowerCase()
-  switch (alerts.channel) {
-    case 'audio':
-      return `Plays the "${cue}" sound at ${intensity} intensity.`
-    case 'haptic':
-      return `A "${pat}" vibration at ${intensity} intensity, with no sound.`
-    default:
-      return `Plays "${cue}" with a "${pat}" vibration, both at ${intensity} intensity.`
-  }
 }
