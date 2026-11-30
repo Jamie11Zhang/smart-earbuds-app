@@ -58,7 +58,9 @@ export function ContextsScreen() {
   return (
     <div className="space-y-4">
       <ScreenIntro>
-        Choose how your earbuds behave in different situations.
+        Choose how your earbuds behave in different situations. Each profile
+        sets which routine cues alert and how. Switch modes yourself — the app
+        does not detect your activity.
       </ScreenIntro>
 
       {/* 2. CURRENT MODE */}
@@ -160,7 +162,11 @@ function ModeCard({
         <div id={panelId} className="space-y-4 border-t border-ink-100 p-4">
           {/* A. Routine cues */}
           <div>
-            <p className="mb-2 text-sm font-medium text-ink-800">Routine cues</p>
+            <p className="mb-1 text-sm font-medium text-ink-800">Routine cues</p>
+            <p className="mb-2 text-xs text-ink-500">
+              Simulated sensor-clip cues this mode allows. Emergencies always
+              alert.
+            </p>
             <div className="space-y-2">
               {routineCategories.map((cat) => (
                 <div key={cat.id} className="flex items-center justify-between gap-3">

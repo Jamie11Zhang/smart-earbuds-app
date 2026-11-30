@@ -58,7 +58,11 @@ export function AlertsScreen() {
 
   return (
     <div className="space-y-4">
-      <ScreenIntro>Choose how your earbuds notify you.</ScreenIntro>
+      <ScreenIntro>
+        Choose how your earbuds notify you. Audio and haptic feedback play on
+        the earbuds; the sensor clip is the proposed source of rear-approach
+        cues.
+      </ScreenIntro>
 
       {/* 2. DEFAULT FEEDBACK (collapsible) */}
       <DefaultFeedbackCard alerts={alerts} dispatch={dispatch} playback={playback} />

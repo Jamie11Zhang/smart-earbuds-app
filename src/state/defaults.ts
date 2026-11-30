@@ -100,21 +100,21 @@ export const eventCategories: EventCategory[] = [
     id: 'cyclist',
     label: 'Bicycle bell / cyclist',
     description:
-      'Cyclist-related sounds such as a bell. A cue that a cyclist is near — not a confirmation of any collision risk.',
+      'A simulated rear-approach cue from the sensor clip, such as a cyclist behind you. Not a confirmation of any collision risk.',
     critical: false,
   },
   {
     id: 'traffic',
     label: 'Relevant road traffic',
     description:
-      'Road-traffic sounds assumed relevant to your path, such as a vehicle approaching your crossing.',
+      'A simulated cue for traffic assumed relevant to your path. Relevance is researcher-set in this prototype, not measured.',
     critical: false,
   },
   {
     id: 'emergency',
     label: 'Emergency sounds',
     description:
-      'Sirens and similar urgent sounds. Treated as critical: always alerts, and cannot be silenced by a mode.',
+      'A simulated cue for sirens and similar urgent sounds. Treated as critical: always alerts, and cannot be silenced by a mode.',
     critical: true,
   },
 ]
