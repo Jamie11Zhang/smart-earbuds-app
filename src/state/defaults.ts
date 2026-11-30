@@ -238,16 +238,27 @@ export type ScenarioKind = 'event' | 'context-change'
  * as a scripted assumption — never a claim of real-world detection.
  */
 export interface Scenario {
-  id: 'cyclist' | 'traffic' | 'transit' | 'emergency'
+  id: 'cyclist' | 'traffic' | 'sensor-off' | 'transit'
   letter: 'A' | 'B' | 'C' | 'D'
   title: string
   /** The simulated situation the facilitator reads out / the user imagines. */
   situation: string
   /** What the (simulated) system "detects". */
   detectedEvent: string
+  /**
+   * The simulated input source for step 2 of the pipeline, e.g. the sensor
+   * clip or an assumed detection. Framed as researcher-controlled simulation.
+   */
+  source: string
   kind: ScenarioKind
   /** For an event scenario, which category it belongs to. */
   category?: EventCategoryId
+  /**
+   * Whether this scenario depends on the rear-approach sensor clip. If the
+   * clip is simulated as disconnected, a sensor-dependent scenario cannot run
+   * a detection-based alert.
+   */
+  requiresSensor?: boolean
   /**
    * For a traffic-style scenario, whether it is assumed relevant to the path.
    * An irrelevant routine event never alerts, independent of settings.
@@ -263,41 +274,47 @@ export const scenarios: Scenario[] = [
     letter: 'A',
     title: 'Approaching cyclist',
     situation:
-      'You are walking and listening to music. A cyclist rings a bell behind you.',
-    detectedEvent: 'Bicycle bell / cyclist',
+      'You are walking and listening to music. A researcher triggers a simulated rear-approach event.',
+    detectedEvent: 'Approaching cyclist (rear)',
+    source: 'Sensor clip (simulated rear-approach input)',
     kind: 'event',
     category: 'cyclist',
+    requiresSensor: true,
     relevant: true,
   },
   {
     id: 'traffic',
     letter: 'B',
-    title: 'Adjacent road traffic',
+    title: 'Passing traffic',
     situation:
-      'Vehicles pass on a nearby road, but they are not on your walking path.',
-    detectedEvent: 'Relevant road traffic',
+      'Vehicles pass on a nearby road. The researcher marks this as not on your path.',
+    detectedEvent: 'Passing traffic',
+    source: 'Assumed detection (classified not relevant)',
     kind: 'event',
     category: 'traffic',
     relevant: false,
   },
   {
-    id: 'transit',
+    id: 'sensor-off',
     letter: 'C',
-    title: 'Entering public transport',
-    situation: 'You board a bus or train. Your context changes.',
-    detectedEvent: 'Context change: Walking → Transit',
-    kind: 'context-change',
-    switchesTo: 'transit',
+    title: 'Rear sensing check',
+    situation:
+      'A researcher triggers a rear-approach event to show what happens when the sensor clip is unavailable.',
+    detectedEvent: 'Approaching cyclist (rear)',
+    source: 'Sensor clip (required)',
+    kind: 'event',
+    category: 'cyclist',
+    requiresSensor: true,
+    relevant: true,
   },
   {
-    id: 'emergency',
+    id: 'transit',
     letter: 'D',
-    title: 'Emergency sound',
-    situation:
-      'A siren sounds nearby. This is a critical category that is never suppressed.',
-    detectedEvent: 'Emergency sounds',
-    kind: 'event',
-    category: 'emergency',
-    relevant: true,
+    title: 'Entering public transport',
+    situation: 'You board a bus or train. The researcher switches the context.',
+    detectedEvent: 'Context change: Walking → Transit',
+    source: 'Companion app (manual context switch)',
+    kind: 'context-change',
+    switchesTo: 'transit',
   },
 ]

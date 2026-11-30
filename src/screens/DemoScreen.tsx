@@ -2,8 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppContext'
 import { getHapticPattern, scenarios, type Scenario } from '../state/defaults'
-import { intensityProfile } from '../lib/intensity'
-import { channelLabel, describeChannel, describeContextRule } from '../lib/describe'
+import { channelLabel, describeContextRule } from '../lib/describe'
 import { resolveAlert, type ResolvedAlert } from '../lib/resolveAlert'
 import { useAlertPlayback } from '../lib/useAlertPlayback'
 import { useDemoAudio } from '../lib/useDemoAudio'
@@ -13,17 +12,26 @@ import { PlayIcon, SpeakerIcon } from '../components/ui/Icon'
 import { cn } from '../lib/cn'
 import { ScreenIntro } from './ScreenIntro'
 
+/** One step of the compact pipeline shown in the result. */
+interface PipelineStep {
+  label: string
+  value: string
+  /** Muted when this step did not apply (e.g. no feedback when suppressed). */
+  muted?: boolean
+}
+
 interface RunResult {
   scenario: Scenario
-  decidedContext: string
   headline: string
-  detail: string
+  /** 'alert' fires feedback, 'none' suppressed, 'unavailable' sensor off, 'mode' context change. */
+  kind: 'alert' | 'none' | 'unavailable' | 'mode'
+  steps: PipelineStep[]
   resolved?: ResolvedAlert
 }
 
 export function DemoScreen() {
   const { state, dispatch } = useAppState()
-  const { activeContext, contexts } = state
+  const { activeContext, contexts, sensorClip } = state
   const mode = contexts[activeContext]
   const alertPlayback = useAlertPlayback()
   const music = useDemoAudio()
@@ -36,42 +44,89 @@ export function DemoScreen() {
   }
 
   function runScenario(scenario: Scenario) {
-    // Context-change scenario: switch mode, then its rules apply.
+    // D. Context-change scenario: switch mode, then its rules apply.
     if (scenario.kind === 'context-change' && scenario.switchesTo) {
       dispatch({ type: 'SET_ACTIVE_CONTEXT', context: scenario.switchesTo })
       const target = contexts[scenario.switchesTo]
       setResult({
         scenario,
-        decidedContext: target.label,
+        kind: 'mode',
         headline: `Context changed to ${target.label}`,
-        detail: `${target.label} mode now applies — ${describeContextRule(
-          target,
-        ).toLowerCase()}. Re-run another scenario to compare how it behaves here.`,
+        steps: [
+          { label: '1 · Event', value: scenario.detectedEvent },
+          { label: '2 · Source', value: scenario.source },
+          {
+            label: '3 · Decision',
+            value: `${target.label} profile now applies`,
+          },
+          {
+            label: '4 · Behaviour',
+            value: describeContextRule(target),
+          },
+          { label: '5 · Audio', value: `Ducking: ${target.ducking}` },
+        ],
       })
       return
     }
 
-    // Event scenario: resolve through the full settings hierarchy.
+    // C. Sensor-dependent scenario but the clip is simulated as disconnected:
+    // rear-approach detection is unavailable — do NOT fire a detection alert.
+    if (scenario.requiresSensor && !sensorClip.connected) {
+      setResult({
+        scenario,
+        kind: 'unavailable',
+        headline: 'Rear sensing unavailable',
+        steps: [
+          { label: '1 · Event', value: scenario.detectedEvent },
+          {
+            label: '2 · Source',
+            value: `${sensorClip.deviceName} not connected`,
+          },
+          {
+            label: '3 · Decision',
+            value: 'Cannot assess a rear-approach event',
+          },
+          { label: '4 · Feedback', value: 'None', muted: true },
+          { label: '5 · Audio', value: 'Unchanged', muted: true },
+        ],
+      })
+      return
+    }
+
+    // A / B. Event scenario: resolve through the full settings hierarchy.
     const category = scenario.category!
     const resolved = resolveAlert(category, state, scenario.relevant ?? true)
+    const sourceValue = scenario.requiresSensor
+      ? `${sensorClip.deviceName} (connected)`
+      : scenario.source
 
     if (resolved.fires) {
       playResolved(resolved)
       setResult({
         scenario,
-        decidedContext: mode.label,
-        headline: resolved.critical ? 'Emergency alert' : 'Alert triggered',
-        detail: `${describeChannel(resolved.prefs)} at ${intensityProfile[
-          resolved.prefs.intensity
-        ].label.toLowerCase()} prominence. ${resolved.reason}`,
+        kind: 'alert',
+        headline: resolved.critical ? 'Emergency alert' : 'Alert delivered',
+        steps: [
+          { label: '1 · Event', value: scenario.detectedEvent },
+          { label: '2 · Source', value: sourceValue },
+          { label: '3 · Decision', value: 'Notify' },
+          { label: '4 · Feedback', value: feedbackSummary(resolved) },
+          { label: '5 · Audio', value: duckingWord(resolved.ducking) },
+        ],
         resolved,
       })
     } else {
       setResult({
         scenario,
-        decidedContext: mode.label,
+        kind: 'none',
         headline: 'No alert',
-        detail: resolved.reason,
+        steps: [
+          { label: '1 · Event', value: scenario.detectedEvent },
+          { label: '2 · Source', value: sourceValue },
+          { label: '3 · Decision', value: 'Do not notify' },
+          { label: '4 · Feedback', value: 'None', muted: true },
+          { label: '5 · Audio', value: 'Unchanged', muted: true },
+        ],
         resolved,
       })
     }
@@ -89,17 +144,26 @@ export function DemoScreen() {
   return (
     <div className="space-y-4">
       <ScreenIntro>
-        A controlled walkthrough for indoor testing. You trigger each scenario;
-        the prototype resolves it through your settings and shows what happens.
-        Nothing here detects the real world.
+        A researcher-controlled walkthrough. Every event, detection and decision
+        here is a simulation — nothing is sensed in the real world.
       </ScreenIntro>
 
-      {/* Status strip */}
+      {/* Researcher status strip: context + sensor clip + settings shortcut */}
       <Card compact className="bg-ink-50">
         <div className="flex items-center justify-between gap-3">
           <div className="text-sm">
             <p className="font-medium text-ink-800">Context: {mode.label}</p>
-            <p className="mt-0.5 text-ink-500">{describeContextRule(mode)}</p>
+            <p className="mt-0.5 flex items-center gap-1.5 text-ink-500">
+              <span
+                aria-hidden
+                className={cn(
+                  'h-2 w-2 rounded-pill',
+                  sensorClip.connected ? 'bg-emerald-500' : 'bg-ink-300',
+                )}
+              />
+              {sensorClip.deviceName}:{' '}
+              {sensorClip.connected ? 'connected' : 'not connected'}
+            </p>
           </div>
           <Link
             to="/alerts"
@@ -139,50 +203,62 @@ export function DemoScreen() {
         </div>
       </Card>
 
-      {/* Scenarios */}
+      {/* Scenario triggers (researcher controls) */}
       <div className="space-y-3">
         {scenarios.map((scenario) => (
           <ScenarioCard
             key={scenario.id}
             scenario={scenario}
+            sensorConnected={sensorClip.connected}
             onRun={() => runScenario(scenario)}
             active={result?.scenario.id === scenario.id}
           />
         ))}
       </div>
 
-      {/* Result */}
+      {/* Participant-facing result: the 5-step pipeline */}
       {result && (
         <Card
           className={cn(
             result.resolved?.critical
               ? 'border-alert-400 bg-alert-400/10'
-              : result.resolved?.fires
+              : result.kind === 'alert'
                 ? 'border-brand-300 bg-brand-50'
-                : 'border-ink-200',
+                : result.kind === 'unavailable'
+                  ? 'border-alert-400/60 bg-alert-400/5'
+                  : 'border-ink-200',
           )}
         >
           <CardHeader
             title={result.headline}
             subtitle={`Scenario ${result.scenario.letter} — ${result.scenario.title}`}
-            action={<SimulatedLabel text="Assumed decision" />}
+            action={<SimulatedLabel text="Simulated" />}
           />
-          <dl className="space-y-2 text-sm">
-            <Row label="Context" value={result.decidedContext} />
-            <Row label="Detected event" value={result.scenario.detectedEvent} />
-            {result.resolved && (
-              <Row
-                label="Decision"
-                value={result.resolved.fires ? 'Notify' : 'Do not notify'}
-              />
-            )}
-            {result.resolved?.fires && (
-              <Row label="Feedback" value={feedbackSummary(result.resolved)} />
-            )}
-          </dl>
-          <p className="mt-3 text-sm text-ink-700">{result.detail}</p>
 
-          {result.resolved?.fires && (
+          <ol className="space-y-2">
+            {result.steps.map((step) => (
+              <li
+                key={step.label}
+                className={cn(
+                  'flex gap-3 text-sm',
+                  step.muted && 'opacity-55',
+                )}
+              >
+                <span className="w-24 shrink-0 text-ink-500">{step.label}</span>
+                <span className="font-medium text-ink-800">{step.value}</span>
+              </li>
+            ))}
+          </ol>
+
+          {result.kind === 'unavailable' && (
+            <p className="mt-3 rounded-card bg-white px-3 py-2 text-xs text-ink-600">
+              Connect {result.scenario.requiresSensor ? 'the sensor clip' : 'the clip'} on
+              the Home page to run rear-approach scenarios. Without it, the system
+              does not assume a cyclist is present.
+            </p>
+          )}
+
+          {result.kind === 'alert' && (
             <div className="mt-4 flex items-center justify-between gap-4">
               {resultHaptic && (
                 <HapticVisualizer active={alertPlayback.hapticActive} size="sm" />
@@ -221,14 +297,17 @@ export function DemoScreen() {
 
 function ScenarioCard({
   scenario,
+  sensorConnected,
   onRun,
   active,
 }: {
   scenario: Scenario
+  sensorConnected: boolean
   onRun: () => void
   active: boolean
 }) {
   const { tone, label } = scenarioBadge(scenario)
+  const sensorBlocked = scenario.requiresSensor && !sensorConnected
   return (
     <Card>
       <div className="flex items-start gap-3">
@@ -246,6 +325,11 @@ function ScenarioCard({
             <Badge tone={tone}>{label}</Badge>
           </div>
           <p className="mt-1 text-sm text-ink-500">{scenario.situation}</p>
+          {sensorBlocked && (
+            <p className="mt-2 text-xs text-alert-600">
+              Sensor clip not connected — rear sensing unavailable.
+            </p>
+          )}
           <Button
             className={cn('mt-3 w-full', active && 'ring-2 ring-brand-300')}
             onClick={onRun}
@@ -263,18 +347,20 @@ function scenarioBadge(scenario: Scenario): {
   label: string
 } {
   if (scenario.kind === 'context-change') return { tone: 'brand', label: 'Mode change' }
-  if (scenario.category === 'emergency') return { tone: 'alert', label: 'Critical' }
+  if (scenario.id === 'sensor-off') return { tone: 'neutral', label: 'Sensor check' }
   if (scenario.relevant === false) return { tone: 'neutral', label: 'Not relevant' }
-  return { tone: 'brand', label: 'Routine event' }
+  return { tone: 'brand', label: 'Rear-approach' }
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-ink-500">{label}</dt>
-      <dd className="text-right font-medium text-ink-800">{value}</dd>
-    </div>
-  )
+function duckingWord(d: ResolvedAlert['ducking']): string {
+  switch (d) {
+    case 'pause':
+      return 'Music briefly paused, then restored'
+    case 'reduce':
+      return 'Music briefly lowered, then restored'
+    default:
+      return 'Music unchanged'
+  }
 }
 
 /** Feedback summary including the haptic pattern + side when haptic is used. */
