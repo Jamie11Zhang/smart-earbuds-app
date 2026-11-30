@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Badge, Card, SimulatedLabel, Toggle } from '../components/ui'
+import { Badge, Button, Card, Toggle } from '../components/ui'
 import { ChevronIcon } from '../components/ui/Icon'
 import { useAppState } from '../state/AppContext'
 import { channelLabel } from '../lib/describe'
 import { cn } from '../lib/cn'
-import { ScreenIntro } from './ScreenIntro'
 
 export function HomeScreen() {
   const { state, dispatch } = useAppState()
@@ -13,50 +12,17 @@ export function HomeScreen() {
   const activeMode = contexts[activeContext]
 
   return (
-    <div className="space-y-4">
-      <ScreenIntro>
-        Your Aware Buds system. Connection and sensing are simulated.
-      </ScreenIntro>
-
-      {/* A. EARBUDS — feedback device */}
-      <DeviceCard
-        name={earbuds.deviceName}
-        role="Audio + haptic feedback"
-        connected={earbuds.connected}
-        onToggle={() => dispatch({ type: 'TOGGLE_CONNECTION' })}
-        toggleLabel="Toggle simulated earbud connection"
-      >
-        <div className="flex items-center gap-2 border-t border-ink-100 pt-3 text-sm">
-          <span className="text-ink-500">Feedback</span>
-          <Badge tone="brand">{channelLabel(alerts)}</Badge>
-          {earbuds.connected && (
-            <span className="ml-auto text-ink-500">
-              Battery {earbuds.batteryPercent}%
-            </span>
-          )}
-        </div>
-      </DeviceCard>
-
-      {/* B. SENSOR CLIP — sensing device (kept visually distinct) */}
-      <DeviceCard
-        name={sensorClip.deviceName}
-        role="Proposed rear-approach sensing"
-        connected={sensorClip.connected}
-        onToggle={() => dispatch({ type: 'TOGGLE_SENSOR_CONNECTION' })}
-        toggleLabel="Toggle simulated sensor clip connection"
-      >
-        <PlacementDetail placement={sensorClip.placement} />
-      </DeviceCard>
-
-      {/* C. CURRENT CONTEXT */}
+    <div className="space-y-5">
+      {/* 1. CURRENT LISTENING CONTEXT */}
       <Card>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="mb-1 flex items-center gap-2">
-              <h2 className="text-sm font-medium text-ink-500">Current context</h2>
-              <SimulatedLabel />
-            </div>
-            <p className="text-lg font-semibold text-ink-900">{activeMode.label}</p>
+            <p className="text-xs font-medium tracking-wide text-ink-400 uppercase">
+              Listening now
+            </p>
+            <p className="mt-1 text-xl font-semibold text-ink-900">
+              {activeMode.label}
+            </p>
             <p className="mt-0.5 text-sm text-ink-500">{activeMode.description}</p>
           </div>
           <Link
@@ -66,17 +32,91 @@ export function HomeScreen() {
             Change
           </Link>
         </div>
+        <div className="mt-3 flex items-center gap-2 border-t border-ink-100 pt-3 text-sm">
+          <span className="text-ink-500">Default feedback</span>
+          <Badge tone="brand">{channelLabel(alerts)}</Badge>
+        </div>
       </Card>
 
-      {/* D. NAVIGATION */}
-      <nav aria-label="Manage your system">
-        <h2 className="mb-2 px-1 text-sm font-semibold text-ink-700">Manage</h2>
+      {/* 2. YOUR DEVICES */}
+      <section aria-labelledby="devices-heading">
+        <h2
+          id="devices-heading"
+          className="mb-2 px-1 text-sm font-semibold text-ink-700"
+        >
+          Your devices
+        </h2>
+        <div className="space-y-3">
+          {/* Aware Buds — feedback device */}
+          <DeviceCard
+            name={earbuds.deviceName}
+            role="Plays your audio and haptic alerts"
+            connected={earbuds.connected}
+            onToggle={() => dispatch({ type: 'TOGGLE_CONNECTION' })}
+            toggleLabel="Toggle simulated earbud connection"
+          >
+            <div className="flex items-center gap-2 border-t border-ink-100 pt-3 text-sm">
+              <span className="text-ink-500">Feedback</span>
+              <Badge tone="brand">{channelLabel(alerts)}</Badge>
+            </div>
+          </DeviceCard>
+
+          {/* Aware Clip — sensing device */}
+          <DeviceCard
+            name={sensorClip.deviceName}
+            role="Proposed rear-approach sensing"
+            connected={sensorClip.connected}
+            onToggle={() => dispatch({ type: 'TOGGLE_SENSOR_CONNECTION' })}
+            toggleLabel="Toggle simulated sensor clip connection"
+          >
+            {!sensorClip.connected && (
+              <div className="flex items-center justify-between gap-3 border-t border-ink-100 pt-3">
+                <p className="text-xs text-ink-500">
+                  Connect the clip to enable rear-approach cues. You can still
+                  preview alerts without it.
+                </p>
+                <Button
+                  size="sm"
+                  onClick={() => dispatch({ type: 'TOGGLE_SENSOR_CONNECTION' })}
+                >
+                  Set up
+                </Button>
+              </div>
+            )}
+            <PlacementDetail placement={sensorClip.placement} />
+          </DeviceCard>
+        </div>
+      </section>
+
+      {/* 3. YOUR PREFERENCES */}
+      <nav aria-label="Your preferences">
+        <h2 className="mb-2 px-1 text-sm font-semibold text-ink-700">
+          Your preferences
+        </h2>
         <div className="space-y-2">
-          <NavRow to="/alerts" title="Alert Customisation" summary={channelLabel(alerts)} />
-          <NavRow to="/contexts" title="Context Modes" summary={activeMode.label} />
-          <NavRow to="/demo" title="Try Alerts" summary="Preview how alerts feel" />
+          <NavRow
+            to="/alerts"
+            title="Alert Customisation"
+            summary={`Default: ${channelLabel(alerts)}`}
+          />
+          <NavRow
+            to="/contexts"
+            title="Context Modes"
+            summary={`Active: ${activeMode.label}`}
+          />
+          <NavRow
+            to="/demo"
+            title="Try Alerts"
+            summary="Preview how alerts feel"
+          />
         </div>
       </nav>
+
+      {/* Unobtrusive prototype note */}
+      <p className="px-1 text-center text-xs text-ink-400">
+        Device connections and environmental sensing are simulated in this
+        prototype.
+      </p>
     </div>
   )
 }
@@ -104,11 +144,8 @@ function DeviceCard({
     <Card>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="mb-0.5 flex items-center gap-2">
-            <h2 className="text-base font-semibold text-ink-900">{name}</h2>
-            <SimulatedLabel />
-          </div>
-          <p className="text-sm text-ink-500">{role}</p>
+          <h3 className="text-base font-semibold text-ink-900">{name}</h3>
+          <p className="mt-0.5 text-sm text-ink-500">{role}</p>
           <div className="mt-1.5">
             <Badge tone={connected ? 'success' : 'neutral'}>
               {connected ? 'Connected' : 'Not connected'}
@@ -117,7 +154,7 @@ function DeviceCard({
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <Toggle checked={connected} onChange={onToggle} label={toggleLabel} />
-          <span className="text-xs text-ink-400">Connection</span>
+          <span className="text-xs text-ink-400">Simulated</span>
         </div>
       </div>
       {children && <div className="mt-3">{children}</div>}
