@@ -55,9 +55,10 @@ export const navItems: NavItem[] = [
     ),
   },
   {
+    // Route path stays /demo so existing links/bookmarks keep working.
     to: '/demo',
-    label: 'Scenario Demo',
-    tabLabel: 'Demo',
+    label: 'Try Alerts',
+    tabLabel: 'Try',
     icon: (
       <svg {...iconProps} aria-hidden>
         <path d="m7 4 13 8L7 20V4z" />

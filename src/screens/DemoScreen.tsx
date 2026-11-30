@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAppState } from '../state/AppContext'
 import { getHapticPattern, scenarios, type Scenario } from '../state/defaults'
 import { channelLabel, describeContextRule } from '../lib/describe'
@@ -10,7 +10,6 @@ import { HapticVisualizer } from '../components/HapticVisualizer'
 import {
   BicycleIcon,
   CarIcon,
-  ChevronIcon,
   PlayIcon,
   SpeakerIcon,
   TrainIcon,
@@ -24,18 +23,18 @@ const scenarioIcons: Record<Scenario['id'], () => React.ReactElement> = {
   transit: TrainIcon,
 }
 
-/** One step of the compact pipeline shown in the result. */
-interface PipelineStep {
+/** One step of the compact result summary. */
+interface ResultStep {
   label: string
   value: string
   muted?: boolean
 }
 
-interface RunResult {
+interface PreviewResult {
   scenarioId: Scenario['id']
   headline: string
-  kind: 'alert' | 'none' | 'unavailable' | 'mode'
-  steps: PipelineStep[]
+  kind: 'alert' | 'none' | 'mode'
+  steps: ResultStep[]
   resolved?: ResolvedAlert
 }
 
@@ -47,69 +46,64 @@ export function DemoScreen() {
   const music = useDemoAudio()
 
   const [selected, setSelected] = useState<Scenario['id']>('cyclist')
-  const [result, setResult] = useState<RunResult | null>(null)
+  const [result, setResult] = useState<PreviewResult | null>(null)
+
+  // For the Entering transit preview: restore the user's mode shortly after.
+  const restoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (restoreTimerRef.current) clearTimeout(restoreTimerRef.current)
+    },
+    [],
+  )
 
   const scenario = scenarios.find((s) => s.id === selected)!
 
   function playResolved(resolved: ResolvedAlert) {
-    // Only an alert that actually fires affects the music — suppressed and
-    // unavailable outcomes never duck or pause it.
+    // Only a delivered alert affects the music — suppressed previews never duck.
     const audio = resolved.prefs.channel !== 'haptic'
     if (music.playing && audio) music.duck(resolved.ducking, 1300)
     alertPlayback.preview(resolved.prefs)
   }
 
-  /** Run the selected scenario. `sensorDemo` forces the disconnected walkthrough. */
-  function run(sensorDemo = false) {
-    // Entering transit: simulate the context switch, then its profile applies.
+  function preview() {
+    // Entering transit: show the Transit profile, then restore the prior mode.
     if (scenario.kind === 'context-change' && scenario.switchesTo) {
-      dispatch({ type: 'SET_ACTIVE_CONTEXT', context: scenario.switchesTo })
+      const previous = activeContext
       const target = contexts[scenario.switchesTo]
+      dispatch({ type: 'SET_ACTIVE_CONTEXT', context: scenario.switchesTo })
       setResult({
         scenarioId: scenario.id,
         kind: 'mode',
-        headline: `Context changed to ${target.label}`,
+        headline: `Switched to ${target.label}`,
         steps: [
-          { label: 'Input', value: `${scenario.source} (simulated)` },
-          { label: 'Decision', value: `${target.label} profile now applies` },
+          { label: 'Event', value: 'Entering transit (simulated)' },
+          { label: 'Profile', value: `${target.label} now active` },
           { label: 'Behaviour', value: describeContextRule(target) },
         ],
       })
+      // Restore the previously active mode after the demonstration.
+      if (restoreTimerRef.current) clearTimeout(restoreTimerRef.current)
+      restoreTimerRef.current = setTimeout(() => {
+        dispatch({ type: 'SET_ACTIVE_CONTEXT', context: previous })
+      }, 2600)
       return
     }
 
-    // Approaching cyclist with the clip disconnected (or the explicit
-    // disconnected demo): rear sensing is unavailable — no detection claimed.
-    if (scenario.requiresSensor && (!sensorClip.connected || sensorDemo)) {
-      setResult({
-        scenarioId: scenario.id,
-        kind: 'unavailable',
-        headline: 'Rear sensing unavailable',
-        steps: [
-          { label: 'Input', value: `${sensorClip.deviceName} not connected` },
-          { label: 'Decision', value: 'No rear-approach event assessed' },
-          { label: 'Feedback', value: 'None', muted: true },
-        ],
-      })
-      return
-    }
-
-    // Cyclist / traffic: resolve through the full settings hierarchy.
+    // Cyclist / traffic: a scripted preview that works regardless of the clip.
+    // The sensor clip only affects live monitoring (noted below) — not this
+    // preview, which uses a simulated event.
     const category = scenario.category!
     const resolved = resolveAlert(category, state, scenario.relevant ?? true)
-    const inputValue = scenario.requiresSensor
-      ? `${sensorClip.deviceName} (connected)`
-      : `${scenario.source} (simulated)`
 
     if (resolved.fires) {
       playResolved(resolved)
       setResult({
         scenarioId: scenario.id,
         kind: 'alert',
-        headline: resolved.critical ? 'Emergency alert' : 'Alert delivered',
+        headline: resolved.critical ? 'Emergency alert' : 'Alert plays',
         steps: [
-          { label: 'Input', value: inputValue },
-          { label: 'Decision', value: 'Notify' },
+          { label: 'Event', value: `${scenario.detectedEvent} (simulated)` },
           { label: 'Feedback', value: feedbackSummary(resolved) },
           { label: 'Music', value: duckingWord(resolved.ducking) },
         ],
@@ -119,11 +113,17 @@ export function DemoScreen() {
       setResult({
         scenarioId: scenario.id,
         kind: 'none',
-        headline: 'No alert',
+        headline: 'Stays quiet',
         steps: [
-          { label: 'Input', value: inputValue },
-          { label: 'Decision', value: 'Do not notify' },
-          { label: 'Feedback', value: 'None — suppressed', muted: true },
+          { label: 'Event', value: `${scenario.detectedEvent} (simulated)` },
+          {
+            label: 'Why',
+            value:
+              scenario.relevant === false
+                ? 'Not relevant to your path'
+                : `Muted in ${mode.label} mode`,
+          },
+          { label: 'Feedback', value: 'None', muted: true },
         ],
         resolved,
       })
@@ -132,56 +132,23 @@ export function DemoScreen() {
 
   function selectScenario(id: Scenario['id']) {
     setSelected(id)
-    setResult(null) // result area only appears after running the selected one
-  }
-
-  /** Clears only the current scenario result. */
-  function resetScenario() {
     setResult(null)
-  }
-
-  /** Restores the documented initial demonstration state (all defaults). */
-  function resetSession() {
-    music.stop()
-    setResult(null)
-    dispatch({ type: 'RESET_ALL' })
-    setSelected('cyclist')
   }
 
   const showResult = result && result.scenarioId === selected
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <ScreenIntro>
-            Experience how your earbuds respond in different situations.
-          </ScreenIntro>
-        </div>
+      <div className="flex items-start justify-between gap-2">
+        <ScreenIntro>
+          Preview how your earbuds respond to different situations.
+        </ScreenIntro>
         <SimulatedLabel />
       </div>
 
-      {/* Compact status: context + sensor clip (managed on Home) */}
-      <Card compact className="bg-ink-50">
-        <div className="flex items-center justify-between gap-3 text-sm">
-          <span className="font-medium text-ink-800">{mode.label} mode</span>
-          <span className="flex items-center gap-1.5 text-ink-500">
-            <span
-              aria-hidden
-              className={cn(
-                'h-2 w-2 rounded-pill',
-                sensorClip.connected ? 'bg-emerald-500' : 'bg-ink-300',
-              )}
-            />
-            {sensorClip.deviceName}:{' '}
-            {sensorClip.connected ? 'connected' : 'not connected'}
-          </span>
-        </div>
-      </Card>
-
-      {/* Scenario selector — one scenario visible at a time */}
+      {/* Scenario selector — one at a time */}
       <SegmentedControl
-        ariaLabel="Choose a scenario"
+        ariaLabel="Choose a situation to preview"
         options={scenarios.map((s) => ({ value: s.id, label: s.title }))}
         value={selected}
         onChange={selectScenario}
@@ -191,16 +158,15 @@ export function DemoScreen() {
       <ScenarioCard
         scenario={scenario}
         sensorConnected={sensorClip.connected}
-        onRun={() => run(false)}
-        onSensorDemo={() => run(true)}
+        onPreview={preview}
       />
 
-      {/* Result (only after running the selected scenario) */}
+      {/* Result (only after previewing the selected scenario) */}
       {showResult && (
         <ResultCard
           result={result}
           hapticActive={alertPlayback.hapticActive}
-          onReplay={() => result.resolved && playResolved(result.resolved)}
+          onReplay={preview}
         />
       )}
 
@@ -233,12 +199,10 @@ export function DemoScreen() {
         </div>
       </Card>
 
-      {/* Researcher controls (collapsed) */}
-      <ResearcherControls
-        sensorConnected={sensorClip.connected}
-        onResetScenario={resetScenario}
-        onResetSession={resetSession}
-      />
+      {/* Concise transparency note */}
+      <p className="px-1 text-center text-xs text-ink-400">
+        This is an interactive preview. Events and device feedback are simulated.
+      </p>
     </div>
   )
 }
@@ -250,17 +214,14 @@ export function DemoScreen() {
 function ScenarioCard({
   scenario,
   sensorConnected,
-  onRun,
-  onSensorDemo,
+  onPreview,
 }: {
   scenario: Scenario
   sensorConnected: boolean
-  onRun: () => void
-  onSensorDemo: () => void
+  onPreview: () => void
 }) {
   const Icon = scenarioIcons[scenario.id]
   const { tone, label } = scenarioBadge(scenario)
-  const sensorBlocked = scenario.requiresSensor && !sensorConnected
 
   return (
     <Card>
@@ -278,26 +239,18 @@ function ScenarioCard({
             </h2>
             <Badge tone={tone}>{label}</Badge>
           </div>
-          <p className="mt-1 text-sm text-ink-500">{scenario.situation}</p>
+          <p className="mt-1 text-sm text-ink-500">{scenario.consumerBlurb}</p>
 
-          {sensorBlocked ? (
-            <>
-              <p className="mt-3 rounded-card bg-alert-400/10 px-3 py-2 text-xs text-alert-600">
-                Sensor clip not connected — rear sensing is unavailable. Connect
-                it on Home to run this event.
-              </p>
-              <Button
-                variant="secondary"
-                className="mt-3 w-full"
-                onClick={onSensorDemo}
-              >
-                Show disconnected state
-              </Button>
-            </>
-          ) : (
-            <Button className="mt-3 w-full" onClick={onRun}>
-              <PlayIcon /> {runLabel(scenario)}
-            </Button>
+          <Button className="mt-3 w-full" onClick={onPreview}>
+            <PlayIcon /> {previewLabel(scenario)}
+          </Button>
+
+          {/* Unobtrusive clip note: affects live monitoring only, not preview. */}
+          {scenario.requiresSensor && !sensorConnected && (
+            <p className="mt-2 text-xs text-ink-400">
+              Live rear monitoring needs the sensor clip (connect it on Home).
+              This preview still works.
+            </p>
           )}
         </div>
       </div>
@@ -305,14 +258,13 @@ function ScenarioCard({
   )
 }
 
-function runLabel(scenario: Scenario): string {
-  if (scenario.kind === 'context-change') return 'Simulate entering transit'
-  if (scenario.requiresSensor) return 'Trigger rear-approach event'
-  return 'Run scenario'
+function previewLabel(scenario: Scenario): string {
+  if (scenario.kind === 'context-change') return 'Preview transit mode'
+  return 'Preview alert'
 }
 
 /* ================================================================== */
-/* Result card — compact pipeline                                      */
+/* Result card — compact, friendly                                     */
 /* ================================================================== */
 
 function ResultCard({
@@ -320,7 +272,7 @@ function ResultCard({
   hapticActive,
   onReplay,
 }: {
-  result: RunResult
+  result: PreviewResult
   hapticActive: boolean
   onReplay: () => void
 }) {
@@ -336,14 +288,12 @@ function ResultCard({
           ? 'border-alert-400 bg-alert-400/10'
           : result.kind === 'alert'
             ? 'border-brand-300 bg-brand-50'
-            : result.kind === 'unavailable'
-              ? 'border-alert-400/60 bg-alert-400/5'
-              : 'border-ink-200',
+            : 'border-ink-200',
       )}
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <h3 className="text-base font-semibold text-ink-900">{result.headline}</h3>
-        <SimulatedLabel text="Simulated" />
+        <SimulatedLabel text="Preview" />
       </div>
 
       <dl className="space-y-2">
@@ -358,95 +308,23 @@ function ResultCard({
         ))}
       </dl>
 
-      {result.kind === 'alert' && (
-        <div className="mt-4 flex items-center justify-between gap-4">
-          {showHaptic && <HapticVisualizer active={hapticActive} size="sm" />}
-          <Button
-            variant="secondary"
-            size="sm"
-            className="ml-auto"
-            onClick={onReplay}
-          >
-            <PlayIcon /> Replay alert
-          </Button>
-        </div>
-      )}
+      <div className="mt-4 flex items-center justify-between gap-4">
+        {showHaptic && <HapticVisualizer active={hapticActive} size="sm" />}
+        <Button
+          variant="secondary"
+          size="sm"
+          className="ml-auto"
+          onClick={onReplay}
+        >
+          <PlayIcon /> Try again
+        </Button>
+      </div>
     </Card>
   )
 }
 
 /* ================================================================== */
-/* Researcher controls (collapsed)                                     */
-/* ================================================================== */
-
-function ResearcherControls({
-  sensorConnected,
-  onResetScenario,
-  onResetSession,
-}: {
-  sensorConnected: boolean
-  onResetScenario: () => void
-  onResetSession: () => void
-}) {
-  const [open, setOpen] = useState(false)
-  const panelId = useId()
-
-  return (
-    <div className="overflow-hidden rounded-card border border-dashed border-ink-300 bg-ink-50">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((o) => !o)}
-        className="flex min-h-[44px] w-full items-center justify-between gap-2 p-4 text-left"
-      >
-        <span className="text-sm font-semibold text-ink-800">
-          Researcher controls
-        </span>
-        <span className="flex items-center gap-2 text-ink-400">
-          <SimulatedLabel text="Prototype tools" />
-          <ChevronIcon open={open} />
-        </span>
-      </button>
-
-      {open && (
-        <div id={panelId} className="space-y-3 border-t border-ink-200 p-4">
-          <p className="text-xs text-ink-500">
-            Sensor-clip connection is managed on the Home page
-            {sensorConnected ? ' (currently connected).' : ' (currently not connected).'}{' '}
-            The Approaching cyclist scenario offers a disconnected-state
-            demonstration when the clip is off.
-          </p>
-
-          <div className="flex items-center justify-between gap-3">
-            <div className="text-sm">
-              <p className="font-medium text-ink-800">Reset scenario</p>
-              <p className="text-xs text-ink-500">Clears only the current result.</p>
-            </div>
-            <Button variant="secondary" size="sm" onClick={onResetScenario}>
-              Reset
-            </Button>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 border-t border-ink-200 pt-3">
-            <div className="text-sm">
-              <p className="font-medium text-ink-800">Reset participant session</p>
-              <p className="text-xs text-ink-500">
-                Restores the initial demo state and all default preferences.
-              </p>
-            </div>
-            <Button variant="secondary" size="sm" onClick={onResetSession}>
-              Reset all
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-/* ================================================================== */
-/* Helpers (preserved)                                                 */
+/* Helpers                                                             */
 /* ================================================================== */
 
 function scenarioBadge(scenario: Scenario): {

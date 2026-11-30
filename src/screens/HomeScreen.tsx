@@ -74,7 +74,7 @@ export function HomeScreen() {
         <div className="space-y-2">
           <NavRow to="/alerts" title="Alert Customisation" summary={channelLabel(alerts)} />
           <NavRow to="/contexts" title="Context Modes" summary={activeMode.label} />
-          <NavRow to="/demo" title="Scenario Demo" summary="Try it out" />
+          <NavRow to="/demo" title="Try Alerts" summary="Preview how alerts feel" />
         </div>
       </nav>
     </div>

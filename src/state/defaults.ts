@@ -239,17 +239,11 @@ export type ScenarioKind = 'event' | 'context-change'
  */
 export interface Scenario {
   id: 'cyclist' | 'traffic' | 'transit'
-  letter: 'A' | 'B' | 'C'
   title: string
-  /** The simulated situation the facilitator reads out / the user imagines. */
-  situation: string
-  /** What the (simulated) system "detects". */
+  /** Short, approachable description shown to the consumer. */
+  consumerBlurb: string
+  /** What the (simulated) event is, in plain words. */
   detectedEvent: string
-  /**
-   * The simulated input source for step 2 of the pipeline, e.g. the sensor
-   * clip or an assumed detection. Framed as researcher-controlled simulation.
-   */
-  source: string
   kind: ScenarioKind
   /** For an event scenario, which category it belongs to. */
   category?: EventCategoryId
@@ -271,12 +265,10 @@ export interface Scenario {
 export const scenarios: Scenario[] = [
   {
     id: 'cyclist',
-    letter: 'A',
     title: 'Approaching cyclist',
-    situation:
-      'You are walking and listening to music. A researcher triggers a simulated rear-approach event.',
-    detectedEvent: 'Approaching cyclist (rear)',
-    source: 'Sensor clip (simulated rear-approach input)',
+    consumerBlurb:
+      'You are walking with music on and a cyclist comes up behind you.',
+    detectedEvent: 'Approaching cyclist',
     kind: 'event',
     category: 'cyclist',
     requiresSensor: true,
@@ -284,23 +276,19 @@ export const scenarios: Scenario[] = [
   },
   {
     id: 'traffic',
-    letter: 'B',
     title: 'Passing traffic',
-    situation:
-      'Vehicles pass on a nearby road. In this scripted scenario it is assumed not on your path.',
+    consumerBlurb:
+      'Traffic passes on a nearby road that is not on your path.',
     detectedEvent: 'Passing traffic',
-    source: 'Assumed detection (classified not relevant)',
     kind: 'event',
     category: 'traffic',
     relevant: false,
   },
   {
     id: 'transit',
-    letter: 'C',
     title: 'Entering transit',
-    situation: 'You board a bus or train. The researcher switches the context.',
-    detectedEvent: 'Context change: Walking → Transit',
-    source: 'Companion app (manual context switch)',
+    consumerBlurb: 'You board a bus or train and your mode changes.',
+    detectedEvent: 'Entering transit',
     kind: 'context-change',
     switchesTo: 'transit',
   },
