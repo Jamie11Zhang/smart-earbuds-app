@@ -17,6 +17,9 @@ import { intensityProfile } from './intensity'
 export function useAlertPlayback() {
   const audioCtxRef = useRef<AudioContext | null>(null)
   const hapticTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Oscillators from the current audio preview, so a repeated trigger can stop
+  // the previous one and avoid overlapping sounds.
+  const activeOscsRef = useRef<OscillatorNode[]>([])
   const [isPlaying, setIsPlaying] = useState(false)
   const [hapticActive, setHapticActive] = useState(false)
 
@@ -42,6 +45,17 @@ export function useAlertPlayback() {
       // Resume if the browser suspended the context before a user gesture.
       void ctx.resume()
 
+      // Stop any still-sounding oscillators from a previous rapid trigger so
+      // repeated previews don't overlap.
+      activeOscsRef.current.forEach((o) => {
+        try {
+          o.stop()
+        } catch {
+          // already stopped
+        }
+      })
+      activeOscsRef.current = []
+
       const cue = getAudioCue(prefs.audioCue)
       const masterGain = intensityProfile[prefs.intensity].gain
       const volume = (prefs.volume / 100) * masterGain
@@ -62,6 +76,10 @@ export function useAlertPlayback() {
         osc.connect(gain).connect(ctx.destination)
         osc.start(startAt)
         osc.stop(startAt + tone.duration + 0.02)
+        osc.onended = () => {
+          activeOscsRef.current = activeOscsRef.current.filter((x) => x !== osc)
+        }
+        activeOscsRef.current.push(osc)
         startAt += tone.duration
       })
       // Total audio duration in ms.

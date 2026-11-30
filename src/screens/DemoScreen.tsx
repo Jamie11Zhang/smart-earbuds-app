@@ -6,7 +6,7 @@ import { resolveAlert, type ResolvedAlert } from '../lib/resolveAlert'
 import { useAlertPlayback } from '../lib/useAlertPlayback'
 import { useDemoAudio } from '../lib/useDemoAudio'
 import { Badge, Button, Card, SegmentedControl, SimulatedLabel } from '../components/ui'
-import { HapticVisualizer } from '../components/HapticVisualizer'
+import { HapticPlayback } from '../components/HapticPlayback'
 import {
   BicycleIcon,
   CarIcon,
@@ -47,6 +47,8 @@ export function DemoScreen() {
 
   const [selected, setSelected] = useState<Scenario['id']>('cyclist')
   const [result, setResult] = useState<PreviewResult | null>(null)
+  // Bumped on every preview so the haptic animation replays in step.
+  const [playKey, setPlayKey] = useState(0)
 
   // For the Entering transit preview: restore the user's mode shortly after.
   const restoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -67,6 +69,7 @@ export function DemoScreen() {
   }
 
   function preview() {
+    setPlayKey((k) => k + 1)
     // Entering transit: show the Transit profile, then restore the prior mode.
     if (scenario.kind === 'context-change' && scenario.switchesTo) {
       const previous = activeContext
@@ -163,11 +166,7 @@ export function DemoScreen() {
 
       {/* Result (only after previewing the selected scenario) */}
       {showResult && (
-        <ResultCard
-          result={result}
-          hapticActive={alertPlayback.hapticActive}
-          onReplay={preview}
-        />
+        <ResultCard result={result} playKey={playKey} onReplay={preview} />
       )}
 
       {/* Shared compact demo music player */}
@@ -269,11 +268,11 @@ function previewLabel(scenario: Scenario): string {
 
 function ResultCard({
   result,
-  hapticActive,
+  playKey,
   onReplay,
 }: {
   result: PreviewResult
-  hapticActive: boolean
+  playKey: number
   onReplay: () => void
 }) {
   const showHaptic =
@@ -309,7 +308,13 @@ function ResultCard({
       </dl>
 
       <div className="mt-4 flex items-center justify-between gap-4">
-        {showHaptic && <HapticVisualizer active={hapticActive} size="sm" />}
+        {showHaptic && result.resolved && (
+          <HapticPlayback
+            pattern={result.resolved.prefs.hapticPattern}
+            side={result.resolved.prefs.hapticSide}
+            playKey={playKey}
+          />
+        )}
         <Button
           variant="secondary"
           size="sm"
