@@ -61,6 +61,21 @@ export interface EarbudStatus {
 }
 
 /**
+ * Simulated status of the wearable sensor clip — the proposed device that
+ * would sense objects approaching from behind. Connection is simulated and
+ * stored in shared state so a later Scenario Demo update can read it. There is
+ * no Bluetooth or real sensing.
+ */
+export interface SensorClipStatus {
+  /** Whether the (simulated) sensor clip is connected. */
+  connected: boolean
+  /** Friendly device name shown in the UI. */
+  deviceName: string
+  /** Short placement hint, e.g. "Clips to a bag strap or collar". */
+  placement: string
+}
+
+/**
  * The DEFAULT alert preference (layer A). Acts as the fallback for any event
  * without a more specific override. Volume is shared across the prototype.
  */
@@ -142,6 +157,8 @@ export interface SimulatedEvent {
 /** The complete app state shared across screens. */
 export interface AppState {
   earbuds: EarbudStatus
+  /** Simulated wearable sensor clip (proposed rear-approach sensing). */
+  sensorClip: SensorClipStatus
   /** Layer A — the default feedback preference (fallback for all events). */
   alerts: AlertPreferences
   /** Layer B — optional per-event-category overrides. */

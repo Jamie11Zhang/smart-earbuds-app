@@ -26,6 +26,7 @@ import { defaultAppState } from './defaults'
 /** Actions that can update the shared prototype state. */
 type Action =
   | { type: 'TOGGLE_CONNECTION' }
+  | { type: 'TOGGLE_SENSOR_CONNECTION' }
   // Layer A — default preference
   | { type: 'SET_ALERT_CHANNEL'; channel: AlertChannel }
   | { type: 'SET_ALERT_INTENSITY'; intensity: AlertIntensity }
@@ -53,6 +54,14 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         earbuds: { ...state.earbuds, connected: !state.earbuds.connected },
+      }
+    case 'TOGGLE_SENSOR_CONNECTION':
+      return {
+        ...state,
+        sensorClip: {
+          ...state.sensorClip,
+          connected: !state.sensorClip.connected,
+        },
       }
     case 'SET_ALERT_CHANNEL':
       return { ...state, alerts: { ...state.alerts, channel: action.channel } }
@@ -156,7 +165,7 @@ const STORAGE_KEY = 'smart-earbuds-prototype-state'
  * `activeContext` value, or context modes lacking the newer per-category
  * fields) from crashing a screen that reads those fields.
  */
-const STATE_VERSION = 3
+const STATE_VERSION = 4
 
 interface PersistedState {
   version: number
@@ -214,6 +223,7 @@ function loadInitialState(): AppState {
       ...defaultAppState,
       ...s,
       earbuds: { ...defaultAppState.earbuds, ...s.earbuds },
+      sensorClip: { ...defaultAppState.sensorClip, ...s.sensorClip },
       alerts: { ...defaultAppState.alerts, ...s.alerts },
       overrides: { ...defaultAppState.overrides, ...s.overrides },
       contexts,

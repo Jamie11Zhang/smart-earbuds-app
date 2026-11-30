@@ -179,6 +179,11 @@ export const defaultAppState: AppState = {
     batteryPercent: 78,
     deviceName: 'Aware Buds',
   },
+  sensorClip: {
+    connected: false,
+    deviceName: 'Aware Clip',
+    placement: 'Clips to a bag strap or collar, facing behind you.',
+  },
   alerts: {
     channel: 'combined',
     intensity: 'standard',
