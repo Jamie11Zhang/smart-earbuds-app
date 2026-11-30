@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAppState } from '../state/AppContext'
-import { getHapticPattern, scenarios, type Scenario } from '../state/defaults'
+import {
+  getAudioCue,
+  getHapticPattern,
+  scenarios,
+  type Scenario,
+} from '../state/defaults'
 import { channelLabel, describeContextRule } from '../lib/describe'
 import { resolveAlert, type ResolvedAlert } from '../lib/resolveAlert'
 import { useAlertPlayback } from '../lib/useAlertPlayback'
@@ -166,7 +171,10 @@ export function DemoScreen() {
 
       {/* Result (only after previewing the selected scenario) */}
       {showResult && (
-        <ResultCard result={result} playKey={playKey} onReplay={preview} />
+        <>
+          <ResultCard result={result} playKey={playKey} onReplay={preview} />
+          <PreviewSummary result={result} />
+        </>
       )}
 
       {/* Shared compact demo music player */}
@@ -326,6 +334,107 @@ function ResultCard({
       </div>
     </Card>
   )
+}
+
+/* ================================================================== */
+/* Alert Preview Summary — reuses the SAME resolved settings           */
+/* ================================================================== */
+
+function PreviewSummary({ result }: { result: PreviewResult }) {
+  const scenario = scenarios.find((s) => s.id === result.scenarioId)!
+  const r = result.resolved
+
+  // Context-change scenario: summarise the mode change, not a hazard alert.
+  if (result.kind === 'mode') {
+    return (
+      <SummaryCard
+        rows={[
+          ['Scenario', scenario.title],
+          ['Context', result.headline.replace('Switched to ', '')],
+          ['Notifications', result.steps.find((s) => s.label === 'Behaviour')?.value ?? '—'],
+          ['Result', 'Context changed (simulated)'],
+        ]}
+      />
+    )
+  }
+
+  // Suppressed: no output; show the reason — never fake audio/haptic.
+  if (!r || !r.fires) {
+    const why =
+      result.steps.find((s) => s.label === 'Why')?.value ??
+      r?.reason ??
+      'No alert'
+    return (
+      <SummaryCard
+        rows={[
+          ['Scenario', scenario.title],
+          ['Result', 'No alert'],
+          ['Reason', why],
+        ]}
+      />
+    )
+  }
+
+  // Delivered alert: read the exact resolved prefs that drove playback.
+  const audioOn = r.prefs.channel !== 'haptic'
+  const hapticOn = r.prefs.channel !== 'audio'
+  const audioValue = audioOn ? getAudioCue(r.prefs.audioCue).label : 'Off'
+  const hapticValue = hapticOn
+    ? `${getHapticPattern(r.prefs.hapticPattern).label} · ${sideLabel(r.prefs.hapticSide)}`
+    : 'Off'
+
+  return (
+    <SummaryCard
+      rows={[
+        ['Scenario', scenario.title],
+        ['Audio cue', audioValue],
+        ['Haptic feedback', hapticValue],
+        ['Music behaviour', duckingLabel(r.ducking)],
+        ['Result', 'Alert delivered (simulated)'],
+      ]}
+    />
+  )
+}
+
+function SummaryCard({ rows }: { rows: [string, string][] }) {
+  return (
+    <Card compact>
+      <h3 className="mb-2 text-sm font-semibold text-ink-900">Preview summary</h3>
+      <dl className="space-y-1.5">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex gap-3 text-sm">
+            <dt className="w-28 shrink-0 text-ink-500">{k}</dt>
+            <dd className="font-medium text-ink-800">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-xs text-ink-400">
+        Interactive preview — sensing and haptic output are simulated.
+      </p>
+    </Card>
+  )
+}
+
+function sideLabel(side: ResolvedAlert['prefs']['hapticSide']): string {
+  switch (side) {
+    case 'left':
+      return 'Left earbud'
+    case 'right':
+      return 'Right earbud'
+    default:
+      return 'Both earbuds'
+  }
+}
+
+function duckingLabel(d: ResolvedAlert['ducking']): string {
+  switch (d) {
+    case 'pause':
+      return 'Pause'
+    case 'reduce':
+      return 'Lower'
+    default:
+      return 'No change'
+  }
 }
 
 /* ================================================================== */
