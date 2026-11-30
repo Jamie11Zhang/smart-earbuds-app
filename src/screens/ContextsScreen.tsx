@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useAppState } from '../state/AppContext'
 import { routineCategories } from '../state/defaults'
 import { inheritableChannelLabel } from '../lib/describe'
@@ -12,11 +12,11 @@ import {
   Badge,
   Button,
   Card,
-  CardHeader,
   SegmentedControl,
   SimulatedLabel,
   Toggle,
 } from '../components/ui'
+import { ChevronIcon } from '../components/ui/Icon'
 import { cn } from '../lib/cn'
 import { ScreenIntro } from './ScreenIntro'
 
@@ -35,32 +35,41 @@ const duckingOptions: { value: DuckingBehaviour; label: string }[] = [
   { value: 'pause', label: 'Pause' },
 ]
 
+const duckingWord: Record<DuckingBehaviour, string> = {
+  none: 'No change',
+  reduce: 'Lower',
+  pause: 'Pause',
+}
+
+// Short labels used only in the compact collapsed summary (full labels are
+// shown in the expanded toggles). Keyed by routine category id.
+const shortCueLabel: Record<string, string> = {
+  cyclist: 'Cyclist',
+  traffic: 'Traffic',
+}
+
 export function ContextsScreen() {
   const { state, dispatch } = useAppState()
   const { activeContext, contexts } = state
 
+  // Only one profile card may be expanded at a time.
+  const [openMode, setOpenMode] = useState<ContextModeId | null>(null)
+
   return (
     <div className="space-y-4">
       <ScreenIntro>
-        Listening profiles for different situations. Each profile decides which
-        routine cues play, how they feel, and what happens to your audio.
-        Emergencies always get through. These example defaults are not validated
-        by user testing.
+        Choose how your earbuds behave in different situations.
       </ScreenIntro>
 
-      {/* Manual mode switch */}
+      {/* 2. CURRENT MODE */}
       <Card>
-        <CardHeader
-          title="Current mode"
-          subtitle="Switch manually at any time."
-          action={<SimulatedLabel />}
-        />
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-ink-900">Current mode</h2>
+          <SimulatedLabel />
+        </div>
         <SegmentedControl
           ariaLabel="Active context mode"
-          options={modeOrder.map((id) => ({
-            value: id,
-            label: contexts[id].label,
-          }))}
+          options={modeOrder.map((id) => ({ value: id, label: contexts[id].label }))}
           value={activeContext}
           onChange={(context) => dispatch({ type: 'SET_ACTIVE_CONTEXT', context })}
         />
@@ -69,111 +78,162 @@ export function ContextsScreen() {
         </p>
       </Card>
 
-      {/* Per-mode editable profiles */}
-      {modeOrder.map((id) => (
-        <ModeCard key={id} mode={contexts[id]} active={id === activeContext} />
-      ))}
+      {/* 3. PROFILES (single-open accordion) */}
+      <div>
+        <h2 className="mb-2 px-1 text-sm font-semibold text-ink-700">Profiles</h2>
+        <div className="space-y-3">
+          {modeOrder.map((id) => (
+            <ModeCard
+              key={id}
+              mode={contexts[id]}
+              active={id === activeContext}
+              expanded={openMode === id}
+              onToggle={() => setOpenMode((cur) => (cur === id ? null : id))}
+            />
+          ))}
+        </div>
+      </div>
 
-      {/* Labelled simulated auto-switch demo */}
+      {/* 5. AUTO-SWITCHING DEMO (collapsed) */}
       <AutoSwitchDemo activeContext={activeContext} />
     </div>
   )
 }
 
-function ModeCard({ mode, active }: { mode: ContextMode; active: boolean }) {
+/* ================================================================== */
+/* Profile card — single-open accordion                               */
+/* ================================================================== */
+
+function ModeCard({
+  mode,
+  active,
+  expanded,
+  onToggle,
+}: {
+  mode: ContextMode
+  active: boolean
+  expanded: boolean
+  onToggle: () => void
+}) {
   const { dispatch } = useAppState()
+  const panelId = useId()
+
+  const enabledCues = routineCategories
+    .filter((c) => mode.enabledCategories[c.id])
+    .map((c) => shortCueLabel[c.id] ?? c.label)
+  const cuesSummary =
+    enabledCues.length > 0 ? enabledCues.join(', ') : 'Emergencies only'
 
   return (
-    <Card className={cn(active && 'border-brand-300 ring-1 ring-brand-200')}>
-      <CardHeader
-        title={mode.label}
-        subtitle={mode.purpose}
-        action={active ? <Badge tone="success">Active</Badge> : undefined}
-      />
-
-      {/* Routine categories */}
-      <div className="border-t border-ink-100 pt-3">
-        <p className="mb-1 text-sm font-medium text-ink-800">Routine cues</p>
-        <p className="mb-2 text-xs text-ink-500">
-          Which categories alert in this mode.
-        </p>
-        <div className="space-y-2">
-          {routineCategories.map((cat) => (
-            <div
-              key={cat.id}
-              className="flex items-center justify-between gap-3"
-            >
-              <span className="text-sm text-ink-700">{cat.label}</span>
-              <Toggle
-                checked={mode.enabledCategories[cat.id] === true}
-                onChange={() =>
-                  dispatch({
-                    type: 'TOGGLE_MODE_CATEGORY',
-                    context: mode.id,
-                    category: cat.id,
-                  })
-                }
-                label={`${cat.label} in ${mode.label} mode`}
-              />
-            </div>
-          ))}
-          {/* Emergency row — always on, not toggleable */}
-          <div className="flex items-center justify-between gap-3 opacity-80">
-            <span className="text-sm text-ink-700">Emergency sounds</span>
-            <Badge tone="alert">Always on</Badge>
-          </div>
-        </div>
-      </div>
-
-      {/* Preferred modality */}
-      <div className="mt-4">
-        <p className="mb-2 text-sm font-medium text-ink-800">
-          Preferred feedback{' '}
-          <span className="font-normal text-ink-500">
-            ({inheritableChannelLabel(mode.preferredChannel)})
+    <PanelCard
+      className={cn(active ? 'border-brand-300 ring-1 ring-brand-200' : undefined)}
+    >
+      {/* Accordion header with collapsed summary */}
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={onToggle}
+        className="flex w-full items-start gap-3 p-4 text-left"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-ink-900">{mode.label}</span>
+            {active && <Badge tone="success">Active</Badge>}
           </span>
-        </p>
-        <SegmentedControl
-          ariaLabel={`Preferred feedback in ${mode.label} mode`}
-          options={channelOptions}
-          value={mode.preferredChannel}
-          onChange={(channel) =>
-            dispatch({ type: 'SET_MODE_CHANNEL', context: mode.id, channel })
-          }
-        />
-      </div>
+          <span className="mt-0.5 block text-xs text-ink-500">{mode.description}</span>
+          {!expanded && (
+            <span className="mt-2 block text-xs text-ink-500">
+              Cues: {cuesSummary} · Feedback:{' '}
+              {inheritableChannelLabel(mode.preferredChannel)} · Audio:{' '}
+              {duckingWord[mode.ducking]}
+            </span>
+          )}
+        </span>
+        <span className="mt-0.5 text-ink-400">
+          <ChevronIcon open={expanded} />
+        </span>
+      </button>
 
-      {/* Audio ducking */}
-      <div className="mt-4">
-        <p className="mb-2 text-sm font-medium text-ink-800">
-          Your audio when an alert fires
-        </p>
-        <SegmentedControl
-          ariaLabel={`Audio ducking in ${mode.label} mode`}
-          options={duckingOptions}
-          value={mode.ducking}
-          onChange={(ducking) =>
-            dispatch({ type: 'SET_MODE_DUCKING', context: mode.id, ducking })
-          }
-        />
-        <p className="mt-2 text-xs text-ink-500">
-          {mode.ducking === 'none' && 'Your music keeps playing at full volume.'}
-          {mode.ducking === 'reduce' &&
-            'Your music briefly lowers so the alert is clear.'}
-          {mode.ducking === 'pause' &&
-            'Your music briefly pauses for the alert.'}
-        </p>
-      </div>
-    </Card>
+      {/* Expanded settings */}
+      {expanded && (
+        <div id={panelId} className="space-y-4 border-t border-ink-100 p-4">
+          {/* A. Routine cues */}
+          <div>
+            <p className="mb-2 text-sm font-medium text-ink-800">Routine cues</p>
+            <div className="space-y-2">
+              {routineCategories.map((cat) => (
+                <div key={cat.id} className="flex items-center justify-between gap-3">
+                  <span className="text-sm text-ink-700">{cat.label}</span>
+                  <Toggle
+                    checked={mode.enabledCategories[cat.id] === true}
+                    onChange={() =>
+                      dispatch({
+                        type: 'TOGGLE_MODE_CATEGORY',
+                        context: mode.id,
+                        category: cat.id,
+                      })
+                    }
+                    label={`${cat.label} in ${mode.label} mode`}
+                  />
+                </div>
+              ))}
+              {/* Emergency — always on, not toggleable */}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-ink-700">Emergency sounds</span>
+                <Badge tone="alert">Always on</Badge>
+              </div>
+            </div>
+          </div>
+
+          {/* B. Preferred feedback */}
+          <div>
+            <p className="mb-2 text-sm font-medium text-ink-800">Preferred feedback</p>
+            <SegmentedControl
+              ariaLabel={`Preferred feedback in ${mode.label} mode`}
+              options={channelOptions}
+              value={mode.preferredChannel}
+              onChange={(channel) =>
+                dispatch({ type: 'SET_MODE_CHANNEL', context: mode.id, channel })
+              }
+            />
+          </div>
+
+          {/* C. Audio ducking */}
+          <div>
+            <p className="mb-2 text-sm font-medium text-ink-800">
+              Your audio when an alert fires
+            </p>
+            <SegmentedControl
+              ariaLabel={`Audio ducking in ${mode.label} mode`}
+              options={duckingOptions}
+              value={mode.ducking}
+              onChange={(ducking) =>
+                dispatch({ type: 'SET_MODE_DUCKING', context: mode.id, ducking })
+              }
+            />
+            <p className="mt-2 text-xs text-ink-500">
+              {mode.ducking === 'none' && 'Your music keeps playing at full volume.'}
+              {mode.ducking === 'reduce' &&
+                'Your music briefly lowers so the alert is clear.'}
+              {mode.ducking === 'pause' && 'Your music briefly pauses for the alert.'}
+            </p>
+          </div>
+
+          {/* D. Done */}
+          <Button className="w-full" onClick={onToggle}>
+            Done
+          </Button>
+        </div>
+      )}
+    </PanelCard>
   )
 }
 
-/**
- * A clearly-labelled SIMULATED demonstration of automatic mode switching.
- * It steps through the three modes on a timer to illustrate the concept.
- * It does NOT use any sensor, location or activity recognition — the steps
- * are scripted, and the UI says so.
- */
+/* ================================================================== */
+/* Auto-switching demo (collapsed accordion; logic preserved)          */
+/* ================================================================== */
+
 // Scripted sequence with the "assumed" reason shown to the user.
 const autoSwitchScript: { context: ContextModeId; assumption: string }[] = [
   { context: 'walking', assumption: 'Assuming you have started walking.' },
@@ -186,24 +246,25 @@ const autoSwitchScript: { context: ContextModeId; assumption: string }[] = [
 
 function AutoSwitchDemo({ activeContext }: { activeContext: ContextModeId }) {
   const { dispatch } = useAppState()
+  const [open, setOpen] = useState(false)
   // -1 means "not running"; 0..2 is the current step of the scripted sequence.
   const [step, setStep] = useState(-1)
   const script = autoSwitchScript
   const running = step >= 0 && step < script.length
-  // Remember the mode selected before the demo, so it can be restored when the
-  // demonstration ends — it never silently leaves the active mode changed.
+  const panelId = useId()
+  // Remember the mode selected before the demo, restored when it ends so the
+  // demonstration never silently leaves the active mode changed.
   const restoreToRef = useRef<ContextModeId | null>(null)
 
   // The effect reacts to the current step: switch to that step's mode and
-  // schedule the next step. All state changes originate from the timer (an
-  // external system) or event handlers, not synchronously in the effect body.
+  // schedule the next. State changes originate from the timer (an external
+  // system) or event handlers, not synchronously in the effect body.
   useEffect(() => {
     if (step < 0 || step >= script.length) return
     dispatch({ type: 'SET_ACTIVE_CONTEXT', context: script[step].context })
     const isLast = step === script.length - 1
     const timer = setTimeout(() => {
       if (isLast) {
-        // Sequence complete: restore the user's original mode and reset.
         const restore = restoreToRef.current
         if (restore) dispatch({ type: 'SET_ACTIVE_CONTEXT', context: restore })
         restoreToRef.current = null
@@ -230,53 +291,91 @@ function AutoSwitchDemo({ activeContext }: { activeContext: ContextModeId }) {
   const currentAssumption = running ? script[step].assumption : null
 
   return (
-    <Card className="border-dashed border-ink-300 bg-ink-50">
-      <CardHeader
-        title="Auto-switching (demonstration)"
-        subtitle="Illustrates how the concept would change modes for you."
-        action={<SimulatedLabel />}
-      />
-      <p className="text-sm text-ink-600">
-        A scripted walkthrough, not real detection. It steps through the three
-        modes to show the idea, then restores the mode you had selected.
-      </p>
+    <PanelCard className="border-dashed border-ink-300 bg-ink-50">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+        className="flex min-h-[44px] w-full items-center justify-between gap-2 p-4 text-left"
+      >
+        <span className="text-sm font-semibold text-ink-800">
+          Auto-switching demo
+        </span>
+        <span className="flex items-center gap-2 text-ink-400">
+          <SimulatedLabel />
+          <ChevronIcon open={open} />
+        </span>
+      </button>
 
-      <div className="mt-3 flex items-center gap-2">
-        {script.map((s, i) => (
-          <div
-            key={s.context}
-            className={cn(
-              'flex-1 rounded-pill px-2 py-1 text-center text-xs font-medium transition-colors',
-              running && i === step
-                ? 'bg-brand-500 text-white'
-                : activeContext === s.context
-                  ? 'bg-brand-100 text-brand-700'
-                  : 'bg-white text-ink-400',
-            )}
-          >
-            {s.context.charAt(0).toUpperCase() + s.context.slice(1)}
+      {open && (
+        <div id={panelId} className="border-t border-ink-200 p-4">
+          <p className="text-sm text-ink-600">
+            A scripted prototype demo, not real context detection. It steps
+            through the three modes, then restores the mode you had selected.
+          </p>
+
+          <div className="mt-3 flex items-center gap-2">
+            {script.map((s, i) => (
+              <div
+                key={s.context}
+                className={cn(
+                  'flex-1 rounded-pill px-2 py-1 text-center text-xs font-medium transition-colors',
+                  running && i === step
+                    ? 'bg-brand-500 text-white'
+                    : activeContext === s.context
+                      ? 'bg-brand-100 text-brand-700'
+                      : 'bg-white text-ink-400',
+                )}
+              >
+                {s.context.charAt(0).toUpperCase() + s.context.slice(1)}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
 
-      {currentAssumption && (
-        <p className="mt-3 rounded-card bg-white px-3 py-2 text-sm text-ink-700">
-          <span className="font-medium text-ink-900">Assumed: </span>
-          {currentAssumption}
-        </p>
+          {currentAssumption && (
+            <p className="mt-3 rounded-card bg-white px-3 py-2 text-sm text-ink-700">
+              <span className="font-medium text-ink-900">Assumed: </span>
+              {currentAssumption}
+            </p>
+          )}
+
+          <div className="mt-4">
+            {!running ? (
+              <Button size="sm" onClick={start}>
+                Play demonstration
+              </Button>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={stop}>
+                Stop
+              </Button>
+            )}
+          </div>
+        </div>
       )}
+    </PanelCard>
+  )
+}
 
-      <div className="mt-4 flex gap-2">
-        {!running ? (
-          <Button size="sm" onClick={start}>
-            Play demonstration
-          </Button>
-        ) : (
-          <Button size="sm" variant="secondary" onClick={stop}>
-            Stop
-          </Button>
-        )}
-      </div>
-    </Card>
+/* ================================================================== */
+/* Local card chrome without default padding (shared Card untouched)   */
+/* ================================================================== */
+
+function PanelCard({
+  children,
+  className,
+}: {
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <div
+      className={cn(
+        'overflow-hidden rounded-card border border-ink-200/70 bg-white shadow-sm',
+        className,
+      )}
+    >
+      {children}
+    </div>
   )
 }
