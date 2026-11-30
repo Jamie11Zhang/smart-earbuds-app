@@ -85,3 +85,14 @@ export function SirenIcon() {
     </svg>
   )
 }
+
+/** Transit / train carriage. */
+export function TrainIcon() {
+  return (
+    <svg {...base} aria-hidden>
+      <rect x="5" y="4" width="14" height="13" rx="3" />
+      <path d="M5 11h14M9 17l-2 3m8-3 2 3" />
+      <path d="M9.5 14h.01M14.5 14h.01" />
+    </svg>
+  )
+}

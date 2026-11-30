@@ -238,8 +238,8 @@ export type ScenarioKind = 'event' | 'context-change'
  * as a scripted assumption — never a claim of real-world detection.
  */
 export interface Scenario {
-  id: 'cyclist' | 'traffic' | 'sensor-off' | 'transit'
-  letter: 'A' | 'B' | 'C' | 'D'
+  id: 'cyclist' | 'traffic' | 'transit'
+  letter: 'A' | 'B' | 'C'
   title: string
   /** The simulated situation the facilitator reads out / the user imagines. */
   situation: string
@@ -287,7 +287,7 @@ export const scenarios: Scenario[] = [
     letter: 'B',
     title: 'Passing traffic',
     situation:
-      'Vehicles pass on a nearby road. The researcher marks this as not on your path.',
+      'Vehicles pass on a nearby road. In this scripted scenario it is assumed not on your path.',
     detectedEvent: 'Passing traffic',
     source: 'Assumed detection (classified not relevant)',
     kind: 'event',
@@ -295,22 +295,9 @@ export const scenarios: Scenario[] = [
     relevant: false,
   },
   {
-    id: 'sensor-off',
-    letter: 'C',
-    title: 'Rear sensing check',
-    situation:
-      'A researcher triggers a rear-approach event to show what happens when the sensor clip is unavailable.',
-    detectedEvent: 'Approaching cyclist (rear)',
-    source: 'Sensor clip (required)',
-    kind: 'event',
-    category: 'cyclist',
-    requiresSensor: true,
-    relevant: true,
-  },
-  {
     id: 'transit',
-    letter: 'D',
-    title: 'Entering public transport',
+    letter: 'C',
+    title: 'Entering transit',
     situation: 'You board a bus or train. The researcher switches the context.',
     detectedEvent: 'Context change: Walking → Transit',
     source: 'Companion app (manual context switch)',
