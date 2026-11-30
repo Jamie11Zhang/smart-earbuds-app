@@ -41,3 +41,47 @@ export function WaveIcon() {
     </svg>
   )
 }
+
+export function ChevronIcon({ open = false }: { open?: boolean }) {
+  return (
+    <svg
+      {...base}
+      aria-hidden
+      className={`transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  )
+}
+
+/** Bicycle / cyclist. */
+export function BicycleIcon() {
+  return (
+    <svg {...base} aria-hidden>
+      <circle cx="5.5" cy="17.5" r="3.5" />
+      <circle cx="18.5" cy="17.5" r="3.5" />
+      <path d="M15 17.5 9 7h4m-6 10.5L12 9l3 3h3" />
+    </svg>
+  )
+}
+
+/** Road traffic / vehicle. */
+export function CarIcon() {
+  return (
+    <svg {...base} aria-hidden>
+      <path d="M5 13 6.5 8.5A2 2 0 0 1 8.4 7h7.2a2 2 0 0 1 1.9 1.5L19 13" />
+      <path d="M4 13h16v4a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1H7v1a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4z" />
+      <path d="M7 16h.01M17 16h.01" />
+    </svg>
+  )
+}
+
+/** Emergency / siren. */
+export function SirenIcon() {
+  return (
+    <svg {...base} aria-hidden>
+      <path d="M6 15a6 6 0 0 1 12 0v2H6v-2z" />
+      <path d="M4 20h16M12 3v2M5 7 6.5 8.5M19 7l-1.5 1.5" />
+    </svg>
+  )
+}

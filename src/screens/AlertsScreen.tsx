@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useAppState } from '../state/AppContext'
-import { audioCues, eventCategories } from '../state/defaults'
+import { audioCues, eventCategories, hapticPatterns } from '../state/defaults'
 import { intensityOrder, intensityProfile } from '../lib/intensity'
 import { channelLabel } from '../lib/describe'
 import { overrideIsActive } from '../lib/resolveAlert'
@@ -19,12 +19,18 @@ import {
   Badge,
   Button,
   Card,
-  CardHeader,
   SegmentedControl,
   SimulatedLabel,
   Slider,
 } from '../components/ui'
-import { CheckIcon, PlayIcon } from '../components/ui/Icon'
+import {
+  BicycleIcon,
+  CarIcon,
+  CheckIcon,
+  ChevronIcon,
+  PlayIcon,
+  SirenIcon,
+} from '../components/ui/Icon'
 import { HapticVisualizer } from '../components/HapticVisualizer'
 import { HapticPatternPreview } from '../components/HapticPatternPreview'
 import { cn } from '../lib/cn'
@@ -36,60 +42,32 @@ const channelOptions: { value: AlertChannel; label: string }[] = [
   { value: 'combined', label: 'Both' },
 ]
 
+const categoryIcons: Record<EventCategoryId, () => React.ReactElement> = {
+  cyclist: BicycleIcon,
+  traffic: CarIcon,
+  emergency: SirenIcon,
+}
+
 export function AlertsScreen() {
   const { state, dispatch } = useAppState()
   const { alerts, overrides } = state
   const playback = useAlertPlayback()
 
+  // Only one event-specific card may be expanded at a time.
+  const [openEvent, setOpenEvent] = useState<EventCategoryId | null>(null)
+
   return (
     <div className="space-y-4">
-      <ScreenIntro>
-        Set a default that applies to every alert, then optionally customise
-        specific event types. More specific settings win — see “How settings
-        combine” at the bottom.
-      </ScreenIntro>
+      <ScreenIntro>Choose how your earbuds notify you.</ScreenIntro>
 
-      {/* A. DEFAULT PREFERENCE */}
-      <Card>
-        <CardHeader
-          title="Default feedback"
-          subtitle="The fallback for any event you haven't customised."
-          action={<Badge tone="brand">{channelLabel(alerts)}</Badge>}
-        />
-        <AlertEditor
-          value={alerts}
-          onChannel={(channel) => dispatch({ type: 'SET_ALERT_CHANNEL', channel })}
-          onCue={(cue) => dispatch({ type: 'SET_AUDIO_CUE', cue })}
-          onPattern={(pattern) =>
-            dispatch({ type: 'SET_HAPTIC_PATTERN', pattern })
-          }
-          onSide={(side) => dispatch({ type: 'SET_HAPTIC_SIDE', side })}
-          onIntensity={(intensity) =>
-            dispatch({ type: 'SET_ALERT_INTENSITY', intensity })
-          }
-          onPreview={(channel) => playback.preview(alerts, channel)}
-          onVibrate={() => playback.preview(alerts, 'haptic')}
-          hapticActive={playback.hapticActive}
-          vibrationSupported={playback.vibrationSupported}
-        />
-        <div className="mt-4">
-          <Slider
-            label="Audio volume"
-            valueLabel={`${alerts.volume}%`}
-            value={alerts.volume}
-            onChange={(volume) => dispatch({ type: 'SET_VOLUME', volume })}
-          />
-        </div>
-      </Card>
+      {/* 2. DEFAULT FEEDBACK (collapsible) */}
+      <DefaultFeedbackCard alerts={alerts} dispatch={dispatch} playback={playback} />
 
-      {/* B. EVENT-SPECIFIC OVERRIDES */}
+      {/* 3. EVENT-SPECIFIC FEEDBACK */}
       <div>
         <h2 className="mb-2 px-1 text-sm font-semibold text-ink-700">
           Event-specific feedback
         </h2>
-        <p className="mb-3 px-1 text-xs text-ink-500">
-          Optional. Leave any category on “Use default” to keep things simple.
-        </p>
         <div className="space-y-3">
           {eventCategories.map((cat) => (
             <EventOverrideCard
@@ -101,20 +79,102 @@ export function AlertsScreen() {
               override={overrides[cat.id]}
               fallback={alerts}
               playback={playback}
+              expanded={openEvent === cat.id}
+              onToggle={() =>
+                setOpenEvent((cur) => (cur === cat.id ? null : cat.id))
+              }
             />
           ))}
         </div>
       </div>
 
-      {/* D. HIERARCHY EXPLAINER */}
-      <HierarchyNote />
+      {/* 4. HOW SETTINGS WORK (collapsed accordion) */}
+      <HowSettingsWork />
     </div>
   )
 }
 
-/* ------------------------------------------------------------------ */
-/* Reusable editor used by both the default section and each override  */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* Section 2 — Default Feedback card with progressive disclosure       */
+/* ================================================================== */
+
+function DefaultFeedbackCard({
+  alerts,
+  dispatch,
+  playback,
+}: {
+  alerts: AlertPreferences
+  dispatch: ReturnType<typeof useAppState>['dispatch']
+  playback: Playback
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const panelId = useId()
+
+  return (
+    <Card className={cn(expanded && 'ring-1 ring-brand-200')}>
+      {/* Summary row */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-ink-900">Default feedback</h2>
+          <p className="mt-0.5 text-sm text-ink-500">
+            The fallback for any event you haven't customised.
+          </p>
+          {!expanded && (
+            <dl className="mt-3 space-y-1.5">
+              {prefSummaryRows(alerts).map(([k, v]) => (
+                <div key={k} className="flex gap-2 text-sm">
+                  <dt className="w-24 shrink-0 text-ink-500">{k}</dt>
+                  <dd className="font-medium text-ink-800">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+        {!expanded && <Badge tone="brand">{channelLabel(alerts)}</Badge>}
+      </div>
+
+      {!expanded ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="mt-4"
+          aria-expanded={false}
+          aria-controls={panelId}
+          onClick={() => setExpanded(true)}
+        >
+          Customise
+        </Button>
+      ) : (
+        <div id={panelId} className="mt-4 space-y-4">
+          <AlertEditor
+            value={alerts}
+            onChannel={(channel) => dispatch({ type: 'SET_ALERT_CHANNEL', channel })}
+            onCue={(cue) => dispatch({ type: 'SET_AUDIO_CUE', cue })}
+            onPattern={(pattern) =>
+              dispatch({ type: 'SET_HAPTIC_PATTERN', pattern })
+            }
+            onSide={(side) => dispatch({ type: 'SET_HAPTIC_SIDE', side })}
+            onIntensity={(intensity) =>
+              dispatch({ type: 'SET_ALERT_INTENSITY', intensity })
+            }
+            onVolume={(volume) => dispatch({ type: 'SET_VOLUME', volume })}
+            onPreview={(channel) => playback.preview(alerts, channel)}
+            onVibrate={() => playback.preview(alerts, 'haptic')}
+            hapticActive={playback.hapticActive}
+            vibrationSupported={playback.vibrationSupported}
+          />
+          <Button className="w-full" onClick={() => setExpanded(false)}>
+            Done
+          </Button>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+/* ================================================================== */
+/* Reusable editor (preserved) — now with collapsible Advanced section */
+/* ================================================================== */
 
 type Playback = ReturnType<typeof useAlertPlayback>
 
@@ -125,6 +185,7 @@ function AlertEditor({
   onPattern,
   onSide,
   onIntensity,
+  onVolume,
   onPreview,
   onVibrate,
   hapticActive,
@@ -136,6 +197,7 @@ function AlertEditor({
   onPattern: (p: HapticPatternId) => void
   onSide: (s: HapticSide) => void
   onIntensity: (i: AlertIntensity) => void
+  onVolume: (v: number) => void
   onPreview: (channel?: AlertChannel) => void
   onVibrate: () => void
   hapticActive: boolean
@@ -143,10 +205,12 @@ function AlertEditor({
 }) {
   const audioEnabled = value.channel === 'audio' || value.channel === 'combined'
   const hapticEnabled = value.channel === 'haptic' || value.channel === 'combined'
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const advancedId = useId()
 
   return (
     <div className="space-y-4">
-      {/* Modality */}
+      {/* A. Modality */}
       <div>
         <Label>Modality</Label>
         <SegmentedControl
@@ -157,7 +221,7 @@ function AlertEditor({
         />
       </div>
 
-      {/* Audio cue (only when audio is part of the modality) */}
+      {/* B. Conditional: Audio cue (only when audio is part of the modality) */}
       {audioEnabled && (
         <div>
           <Label>Audio cue</Label>
@@ -178,7 +242,7 @@ function AlertEditor({
         </div>
       )}
 
-      {/* Haptic pattern (only when haptic is part of the modality) */}
+      {/* B. Conditional: Haptic pattern (only when haptic is part of the modality) */}
       {hapticEnabled && (
         <div>
           <Label>Haptic pattern</Label>
@@ -193,7 +257,7 @@ function AlertEditor({
         </div>
       )}
 
-      {/* Prominence */}
+      {/* C. Prominence */}
       <div>
         <Label>Prominence</Label>
         <SegmentedControl
@@ -217,13 +281,66 @@ function AlertEditor({
           <PlayIcon /> Preview
         </Button>
       </div>
+
+      {/* D. Advanced settings (collapsed by default) */}
+      <div className="rounded-card border border-ink-200">
+        <button
+          type="button"
+          aria-expanded={advancedOpen}
+          aria-controls={advancedId}
+          onClick={() => setAdvancedOpen((o) => !o)}
+          className="flex min-h-[44px] w-full items-center justify-between px-3 text-sm font-medium text-ink-700"
+        >
+          <span>Advanced</span>
+          <ChevronIcon open={advancedOpen} />
+        </button>
+        {advancedOpen && (
+          <div id={advancedId} className="space-y-4 px-3 pt-1 pb-3">
+            {audioEnabled && (
+              <Slider
+                label="Audio volume"
+                valueLabel={`${value.volume}%`}
+                value={value.volume}
+                onChange={onVolume}
+              />
+            )}
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-ink-800">
+                  Phone vibration
+                  <span className="ml-1 text-xs font-normal text-ink-400">
+                    (experimental)
+                  </span>
+                </p>
+                <p className="text-xs text-ink-500">
+                  {vibrationSupported
+                    ? 'Optionally buzz this phone as an extra demonstration.'
+                    : 'Not available on this device.'}
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!vibrationSupported}
+                onClick={onVibrate}
+              >
+                Buzz phone
+              </Button>
+            </div>
+            <p className="text-xs text-ink-400">
+              On-screen previews stand in for real earbud feedback; the app does
+              not vibrate connected earbuds.
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
-/* ------------------------------------------------------------------ */
-/* Event override card — collapsed to "Use default" until customised   */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* Section 3 — Event-specific card (single-open accordion)             */
+/* ================================================================== */
 
 function EventOverrideCard({
   categoryId,
@@ -233,6 +350,8 @@ function EventOverrideCard({
   override,
   fallback,
   playback,
+  expanded,
+  onToggle,
 }: {
   categoryId: EventCategoryId
   label: string
@@ -241,10 +360,13 @@ function EventOverrideCard({
   override: EventOverride
   fallback: AlertPreferences
   playback: Playback
+  expanded: boolean
+  onToggle: () => void
 }) {
   const { dispatch } = useAppState()
-  const [expanded, setExpanded] = useState(overrideIsActive(override))
   const active = overrideIsActive(override)
+  const panelId = useId()
+  const Icon = categoryIcons[categoryId]
 
   // The effective preferences shown in the editor: override fields over default.
   const effective: AlertPreferences = {
@@ -270,87 +392,204 @@ function EventOverrideCard({
         intensity: fallback.intensity,
       },
     })
-    setExpanded(true)
   }
 
-  function useDefault() {
+  function resetToDefault() {
     dispatch({ type: 'RESET_OVERRIDE', category: categoryId })
-    setExpanded(false)
   }
+
+  const statusText = active
+    ? `Customised: ${channelLabel(effective)}`
+    : 'Using default'
 
   return (
-    <Card>
-      <CardHeader
-        title={label}
-        subtitle={description}
-        action={
-          critical ? (
-            <Badge tone="alert">Critical</Badge>
-          ) : active ? (
-            <Badge tone="brand">Custom</Badge>
-          ) : (
-            <Badge tone="neutral">Default</Badge>
-          )
-        }
-      />
+    <PanelCard className={cn(expanded && 'ring-1 ring-brand-200')}>
+      {/* Accordion header */}
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={onToggle}
+        className="flex w-full items-center gap-3 p-4 text-left"
+      >
+        <span
+          aria-hidden
+          className={cn(
+            'flex h-9 w-9 shrink-0 items-center justify-center rounded-pill',
+            critical ? 'bg-alert-400/15 text-alert-600' : 'bg-brand-100 text-brand-700',
+          )}
+        >
+          <Icon />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-ink-900">{label}</span>
+          <span className="block text-xs text-ink-500">{statusText}</span>
+        </span>
+        {critical && <Badge tone="alert">Critical</Badge>}
+        {!critical && active && <Badge tone="brand">Custom</Badge>}
+        <span className="text-ink-400">
+          <ChevronIcon open={expanded} />
+        </span>
+      </button>
 
-      {critical && (
-        <p className="mb-3 rounded-card bg-alert-400/10 px-3 py-2 text-xs text-alert-600">
-          Emergencies always alert and are never silenced by a context mode. You
-          can still choose how they feel.
-        </p>
-      )}
+      {/* Expanded panel */}
+      {expanded && (
+        <div id={panelId} className="space-y-4 border-t border-ink-100 p-4">
+          <p className="text-xs text-ink-500">{description}</p>
 
-      {!active && !expanded ? (
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-ink-500">
-            Using your default ({channelLabel(fallback)}).
-          </p>
-          <Button variant="secondary" size="sm" onClick={enableCustom}>
-            Customise
-          </Button>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <AlertEditor
-            value={effective}
-            onChannel={(channel) =>
-              dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, channel } })
-            }
-            onCue={(audioCue) =>
-              dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, audioCue } })
-            }
-            onPattern={(hapticPattern) =>
-              dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, hapticPattern } })
-            }
-            onSide={(hapticSide) =>
-              dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, hapticSide } })
-            }
-            onIntensity={(intensity) =>
-              dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, intensity } })
-            }
-            onPreview={(channel) => playback.preview(effective, channel)}
-            onVibrate={() => playback.preview(effective, 'haptic')}
-            hapticActive={playback.hapticActive}
-            vibrationSupported={playback.vibrationSupported}
+          {critical && (
+            <p className="rounded-card bg-alert-400/10 px-3 py-2 text-xs text-alert-600">
+              Emergencies always alert and are never silenced by a context mode.
+              You can still choose how they feel.
+            </p>
+          )}
+
+          {/* Use default / Customise this event */}
+          <SegmentedControl
+            ariaLabel={`Feedback source for ${label}`}
+            options={[
+              { value: 'default', label: 'Use default' },
+              { value: 'custom', label: 'Customise this event' },
+            ]}
+            value={active ? 'custom' : 'default'}
+            onChange={(v) => (v === 'custom' ? enableCustom() : resetToDefault())}
           />
-          <Button variant="ghost" size="sm" onClick={useDefault}>
-            Reset to default
-          </Button>
+
+          {active ? (
+            <>
+              <AlertEditor
+                value={effective}
+                onChannel={(channel) =>
+                  dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, channel } })
+                }
+                onCue={(audioCue) =>
+                  dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, audioCue } })
+                }
+                onPattern={(hapticPattern) =>
+                  dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, hapticPattern } })
+                }
+                onSide={(hapticSide) =>
+                  dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, hapticSide } })
+                }
+                onIntensity={(intensity) =>
+                  dispatch({ type: 'SET_OVERRIDE', category: categoryId, patch: { enabled: true, intensity } })
+                }
+                onVolume={(volume) =>
+                  dispatch({ type: 'SET_VOLUME', volume })
+                }
+                onPreview={(channel) => playback.preview(effective, channel)}
+                onVibrate={() => playback.preview(effective, 'haptic')}
+                hapticActive={playback.hapticActive}
+                vibrationSupported={playback.vibrationSupported}
+              />
+              <Button variant="ghost" size="sm" onClick={resetToDefault}>
+                Reset to default
+              </Button>
+            </>
+          ) : (
+            <p className="text-sm text-ink-500">
+              This event uses your default feedback ({channelLabel(fallback)}).
+            </p>
+          )}
         </div>
       )}
-    </Card>
+    </PanelCard>
   )
 }
 
-/* ------------------------------------------------------------------ */
-/* Small building blocks                                               */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* Section 4 — How settings work (collapsed accordion)                 */
+/* ================================================================== */
+
+function HowSettingsWork() {
+  const [open, setOpen] = useState(false)
+  const panelId = useId()
+  return (
+    <PanelCard className="border-dashed border-ink-300 bg-ink-50">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+        className="flex min-h-[44px] w-full items-center justify-between gap-2 p-4 text-left"
+      >
+        <span className="text-sm font-semibold text-ink-800">
+          How settings work
+        </span>
+        <span className="flex items-center gap-2 text-ink-400">
+          <SimulatedLabel text="Prototype logic" />
+          <ChevronIcon open={open} />
+        </span>
+      </button>
+      {open && (
+        <ol id={panelId} className="space-y-2 border-t border-ink-200 p-4 text-sm text-ink-600">
+          {[
+            ['Emergencies', 'always alert.'],
+            ['Event-specific', 'beats the default when you customise a category.'],
+            ['Context mode', 'picks which routine cues play and the audio ducking.'],
+            ['Default', 'covers anything you haven\u2019t customised.'],
+          ].map(([k, v], i) => (
+            <li key={k} className="flex gap-2">
+              <span className="font-semibold text-ink-900">{i + 1}.</span>
+              <span>
+                <span className="font-medium text-ink-800">{k}</span> — {v}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </PanelCard>
+  )
+}
+
+/* ================================================================== */
+/* Small building blocks (preserved)                                   */
+/* ================================================================== */
+
+/** Compact rows summarising a preference set for a collapsed card. */
+function prefSummaryRows(p: AlertPreferences): [string, string][] {
+  const rows: [string, string][] = [['Modality', channelLabel(p)]]
+  const audio = p.channel === 'audio' || p.channel === 'combined'
+  const haptic = p.channel === 'haptic' || p.channel === 'combined'
+  if (audio) {
+    rows.push(['Audio cue', audioCues.find((c) => c.id === p.audioCue)?.label ?? '—'])
+  }
+  if (haptic) {
+    rows.push([
+      'Haptic',
+      hapticPatterns.find((h) => h.id === p.hapticPattern)?.label ?? '—',
+    ])
+  }
+  rows.push(['Prominence', intensityProfile[p.intensity].label])
+  return rows
+}
+
+/**
+ * Card chrome without the default padding, so accordion headers/panels can
+ * own their own spacing. Mirrors the shared Card's look (kept local to this
+ * screen so the shared Card component — used elsewhere — is untouched).
+ */
+function PanelCard({
+  children,
+  className,
+}: {
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <div
+      className={cn(
+        'overflow-hidden rounded-card border border-ink-200/70 bg-white shadow-sm',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  )
+}
 
 function Label({ children }: { children: string }) {
-  return (
-    <p className="mb-2 text-sm font-medium text-ink-700">{children}</p>
-  )
+  return <p className="mb-2 text-sm font-medium text-ink-700">{children}</p>
 }
 
 function OptionRow({
@@ -411,28 +650,5 @@ function OptionRow({
         <PlayIcon /> Preview
       </Button>
     </div>
-  )
-}
-
-function HierarchyNote() {
-  return (
-    <Card className="border-dashed border-ink-300 bg-ink-50">
-      <CardHeader title="How settings combine" action={<SimulatedLabel text="Prototype logic" />} />
-      <ol className="space-y-2 text-sm text-ink-600">
-        {[
-          ['Emergencies', 'always alert — never silenced by a mode.'],
-          ['Event-specific', 'a customised category wins over the mode and default.'],
-          ['Context mode', 'decides which routine cues play and the audio ducking.'],
-          ['Default', 'the fallback for anything not customised.'],
-        ].map(([k, v], i) => (
-          <li key={k} className="flex gap-2">
-            <span className="font-semibold text-ink-900">{i + 1}.</span>
-            <span>
-              <span className="font-medium text-ink-800">{k}</span> — {v}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </Card>
   )
 }
