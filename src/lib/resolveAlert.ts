@@ -5,7 +5,6 @@ import type {
   ContextMode,
   DuckingBehaviour,
   EventCategoryId,
-  EventOverride,
 } from '../types'
 import { getEventCategory } from '../state/defaults'
 
@@ -146,15 +145,4 @@ function reasonForSource(
     default:
       return 'Using your default feedback preference.'
   }
-}
-
-/** Does an event override actually change anything versus inheriting? */
-export function overrideIsActive(ov: EventOverride): boolean {
-  return (
-    ov.enabled &&
-    (ov.channel != null ||
-      ov.audioCue != null ||
-      ov.hapticPattern != null ||
-      ov.intensity != null)
-  )
 }

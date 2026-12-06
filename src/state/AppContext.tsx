@@ -14,8 +14,6 @@ import type {
   ContextMode,
   ContextModeId,
   DuckingBehaviour,
-  EventCategoryId,
-  EventOverride,
   HapticPatternId,
   HapticSide,
   InheritableChannel,
@@ -34,9 +32,6 @@ type Action =
   | { type: 'SET_AUDIO_CUE'; cue: AudioCueId }
   | { type: 'SET_HAPTIC_PATTERN'; pattern: HapticPatternId }
   | { type: 'SET_HAPTIC_SIDE'; side: HapticSide }
-  // Layer B — per-event overrides
-  | { type: 'SET_OVERRIDE'; category: EventCategoryId; patch: Partial<EventOverride> }
-  | { type: 'RESET_OVERRIDE'; category: EventCategoryId }
   // Layer C — context modes
   | { type: 'SET_ACTIVE_CONTEXT'; context: ContextModeId }
   | {
@@ -83,26 +78,6 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         alerts: { ...state.alerts, hapticSide: action.side },
-      }
-    case 'SET_OVERRIDE':
-      return {
-        ...state,
-        overrides: {
-          ...state.overrides,
-          [action.category]: {
-            ...state.overrides[action.category],
-            ...action.patch,
-          },
-        },
-      }
-    case 'RESET_OVERRIDE':
-      // Return a category to "inherit" (disabled, no custom fields).
-      return {
-        ...state,
-        overrides: {
-          ...state.overrides,
-          [action.category]: { enabled: false },
-        },
       }
     case 'SET_ACTIVE_CONTEXT':
       return { ...state, activeContext: action.context }
@@ -225,7 +200,11 @@ function loadInitialState(): AppState {
       earbuds: { ...defaultAppState.earbuds, ...s.earbuds },
       sensorClip: { ...defaultAppState.sensorClip, ...s.sensorClip },
       alerts: { ...defaultAppState.alerts, ...s.alerts },
-      overrides: { ...defaultAppState.overrides, ...s.overrides },
+      // Migration: event-specific overrides were retired from the UI. Always
+      // reset them to the (disabled) defaults so no legacy enabled override
+      // persisted from an older build can still affect the Try preview. All
+      // other saved preferences (modality, cue, pattern, contexts, …) are kept.
+      overrides: defaultAppState.overrides,
       contexts,
       activeContext,
     }

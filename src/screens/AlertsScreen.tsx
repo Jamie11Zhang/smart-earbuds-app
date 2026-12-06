@@ -105,68 +105,15 @@ function AlertEditor({
 
   return (
     <div className="space-y-4">
-      {/* A. Modality */}
-      <div>
-        <Label>Modality</Label>
-        <SegmentedControl
-          ariaLabel="Feedback modality"
-          options={channelOptions}
-          value={value.channel}
-          onChange={onChannel}
-        />
-      </div>
+      {/* Primary: feedback type (Audio / Haptic / Both) */}
+      <SegmentedControl
+        ariaLabel="Feedback type"
+        options={channelOptions}
+        value={value.channel}
+        onChange={onChannel}
+      />
 
-      {/* B. Conditional: Audio cue (only when audio is part of the modality) */}
-      {audioEnabled && (
-        <div>
-          <Label>Audio cue</Label>
-          <div className="space-y-2">
-            {audioCues.map((cue) => (
-              <OptionRow
-                key={cue.id}
-                selected={value.audioCue === cue.id}
-                title={cue.label}
-                description={cue.description}
-                onSelect={() => onCue(cue.id)}
-                onPreview={() => onPreview('audio')}
-                previewLabel={`Preview ${cue.label} sound`}
-                beforePreview={() => onCue(cue.id)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* B. Conditional: Haptic pattern (only when haptic is part of the modality) */}
-      {hapticEnabled && (
-        <div>
-          <Label>Haptic pattern</Label>
-          <HapticPatternPreview
-            pattern={value.hapticPattern}
-            side={value.hapticSide}
-            onPatternChange={onPattern}
-            onSideChange={onSide}
-            vibrationSupported={vibrationSupported}
-            onVibrate={onVibrate}
-          />
-        </div>
-      )}
-
-      {/* C. Prominence */}
-      <div>
-        <Label>Prominence</Label>
-        <SegmentedControl
-          ariaLabel="Feedback prominence"
-          options={intensityOrder.map((id) => ({
-            value: id,
-            label: intensityProfile[id].label,
-          }))}
-          value={value.intensity}
-          onChange={onIntensity}
-        />
-      </div>
-
-      {/* Combined preview */}
+      {/* Primary: a clear preview action */}
       <div className="flex items-center justify-between gap-4 rounded-card bg-ink-50 p-3">
         <div className="flex items-center gap-3">
           {hapticEnabled && <HapticVisualizer active={hapticActive} size="sm" />}
@@ -177,7 +124,8 @@ function AlertEditor({
         </Button>
       </div>
 
-      {/* D. Advanced settings (collapsed by default) */}
+      {/* Advanced: cue, haptic pattern, prominence, volume, phone vibration.
+          Collapsed by default so the default view stays focused on the choice. */}
       <div className="rounded-card border border-ink-200">
         <button
           type="button"
@@ -186,11 +134,62 @@ function AlertEditor({
           onClick={() => setAdvancedOpen((o) => !o)}
           className="flex min-h-[44px] w-full items-center justify-between px-3 text-sm font-medium text-ink-700"
         >
-          <span>Advanced</span>
+          <span>Advanced settings</span>
           <ChevronIcon open={advancedOpen} />
         </button>
         {advancedOpen && (
-          <div id={advancedId} className="space-y-4 px-3 pt-1 pb-3">
+          <div id={advancedId} className="space-y-4 border-t border-ink-100 px-3 pt-3 pb-3">
+            {/* Audio cue (only when audio is part of the modality) */}
+            {audioEnabled && (
+              <div>
+                <Label>Audio cue</Label>
+                <div className="space-y-2">
+                  {audioCues.map((cue) => (
+                    <OptionRow
+                      key={cue.id}
+                      selected={value.audioCue === cue.id}
+                      title={cue.label}
+                      description={cue.description}
+                      onSelect={() => onCue(cue.id)}
+                      onPreview={() => onPreview('audio')}
+                      previewLabel={`Preview ${cue.label} sound`}
+                      beforePreview={() => onCue(cue.id)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Haptic pattern (only when haptic is part of the modality) */}
+            {hapticEnabled && (
+              <div>
+                <Label>Haptic pattern</Label>
+                <HapticPatternPreview
+                  pattern={value.hapticPattern}
+                  side={value.hapticSide}
+                  onPatternChange={onPattern}
+                  onSideChange={onSide}
+                  vibrationSupported={vibrationSupported}
+                  onVibrate={onVibrate}
+                />
+              </div>
+            )}
+
+            {/* Prominence */}
+            <div>
+              <Label>Prominence</Label>
+              <SegmentedControl
+                ariaLabel="Feedback prominence"
+                options={intensityOrder.map((id) => ({
+                  value: id,
+                  label: intensityProfile[id].label,
+                }))}
+                value={value.intensity}
+                onChange={onIntensity}
+              />
+            </div>
+
+            {/* Audio volume */}
             {audioEnabled && (
               <Slider
                 label="Audio volume"
@@ -199,6 +198,8 @@ function AlertEditor({
                 onChange={onVolume}
               />
             )}
+
+            {/* Optional experimental phone vibration */}
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-medium text-ink-800">
