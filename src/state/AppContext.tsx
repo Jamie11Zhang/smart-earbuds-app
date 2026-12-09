@@ -197,8 +197,20 @@ function loadInitialState(): AppState {
     return {
       ...defaultAppState,
       ...s,
-      earbuds: { ...defaultAppState.earbuds, ...s.earbuds },
-      sensorClip: { ...defaultAppState.sensorClip, ...s.sensorClip },
+      // Keep persisted connection state, but always take the device names and
+      // placement from defaults so a product rename (e.g. → "Nudge") reaches
+      // returning users rather than showing a stale saved name.
+      earbuds: {
+        ...defaultAppState.earbuds,
+        connected: s.earbuds?.connected ?? defaultAppState.earbuds.connected,
+        batteryPercent:
+          s.earbuds?.batteryPercent ?? defaultAppState.earbuds.batteryPercent,
+      },
+      sensorClip: {
+        ...defaultAppState.sensorClip,
+        connected:
+          s.sensorClip?.connected ?? defaultAppState.sensorClip.connected,
+      },
       alerts: { ...defaultAppState.alerts, ...s.alerts },
       // Migration: event-specific overrides were retired from the UI. Always
       // reset them to the (disabled) defaults so no legacy enabled override

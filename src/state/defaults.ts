@@ -177,11 +177,11 @@ export const defaultAppState: AppState = {
   earbuds: {
     connected: true,
     batteryPercent: 78,
-    deviceName: 'Aware Buds',
+    deviceName: 'Nudge Buds',
   },
   sensorClip: {
     connected: false,
-    deviceName: 'Aware Clip',
+    deviceName: 'Nudge Clip',
     placement: 'Clips to a bag strap or collar, facing behind you.',
   },
   alerts: {

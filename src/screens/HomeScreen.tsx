@@ -47,7 +47,7 @@ export function HomeScreen() {
           Your devices
         </h2>
         <div className="space-y-3">
-          {/* Aware Buds — feedback device */}
+          {/* Nudge Buds — feedback device */}
           <DeviceCard
             name={earbuds.deviceName}
             role="Plays your audio and haptic alerts"
@@ -61,7 +61,7 @@ export function HomeScreen() {
             </div>
           </DeviceCard>
 
-          {/* Aware Clip — sensing device */}
+          {/* Nudge Clip — sensing device */}
           <DeviceCard
             name={sensorClip.deviceName}
             role="Proposed rear-approach sensing"

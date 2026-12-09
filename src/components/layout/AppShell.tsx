@@ -24,7 +24,7 @@ export function AppShell() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-[11px] font-medium tracking-wide text-ink-400 uppercase">
-                Aware Buds
+                Nudge
               </p>
               <h1 className="text-lg font-semibold text-ink-900">
                 {current?.label ?? 'Companion'}
